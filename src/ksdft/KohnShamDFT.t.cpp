@@ -394,7 +394,8 @@ namespace dftefe
                                                      ValueTypeWaveFunctionBasis,
                                                      memorySpace,
                                                      dim>>> &feBMWaveFn,
-        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> & kPoints,
+        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData>
+          &kPoints,
         /* Field data storages poisson solves*/
         std::shared_ptr<
           const basis::FEBasisDataStorage<ValueTypeElectrostaticsBasis,
@@ -429,12 +430,12 @@ namespace dftefe
         std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
           linAlgOpContext,
         /* basis overlap related info */
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContextForInv,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContext,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &                                  MInvContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContextForInv,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MInvContext,
         bool                                 isResidualChebyshevFilter,
         const std::vector<double> &          atomMagZFactors,
         SpinMode                             spinMode,
@@ -443,7 +444,11 @@ namespace dftefe
         const size_type                      chebyshevPolynomialDegree,
         const double                         spinMixingEnhancementFactor,
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator)
+                                             imageAtomGenerator,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
@@ -553,18 +558,48 @@ namespace dftefe
           ksOrbs[kPoint.first] = std::move(wfnPtr);
         }
 
-      d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
-                                               ValueTypeWaveFunctionCoeff,
-                                               memorySpace,
-                                               dim>>(
-        feBDEXCHamiltonian,
-        feBMWaveFn,
-        kPoints,
-        linAlgOpContext,
-        d_mpiCommDomain,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
-        KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
-        spinMode);
+      // A symmetrised run solves the orbitals only on these k-points and
+      // reaches the rest of the grid by rotating them. The choice is made
+      // here so that whatever is seeded below lands on the right object.
+      if (kPointSymmetrization.spaceGroup == nullptr)
+        d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
+                                                 ValueTypeWaveFunctionCoeff,
+                                                 memorySpace,
+                                                 dim>>(
+          feBDEXCHamiltonian,
+          feBMWaveFn,
+          kPoints,
+          linAlgOpContext,
+          d_mpiCommDomain,
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+          spinMode);
+      else
+        {
+          utils::throwException(
+            basis::SpglibWrapper::isAvailable(),
+            "A k-point symmetrised run needs spglib, which this build of "
+            "dft-efe does not have.");
+          d_rdm1Spectral =
+            std::make_shared<RDM1SpectralKPtSymmFE<ValueTypeWaveFunctionBasis,
+                                                   ValueTypeWaveFunctionCoeff,
+                                                   memorySpace,
+                                                   dim>>(
+              feBDEXCHamiltonian,
+              feBMWaveFn,
+              kPoints,
+              linAlgOpContext,
+              d_mpiCommDomain,
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+              kPointSymmetrization.spaceGroup,
+              kPointSymmetrization.symImagesOfKPoint,
+              kPointSymmetrization.febdsAtSymImage,
+              kPointSymmetrization.febmAtSymImage,
+              std::make_shared<const basis::LinearCellMappingDealii<dim>>(),
+              1e-7, /* tolerance of the inside test */
+              spinMode);
+        }
 
       utils::throwException(densIn.getNumberComponents() == 1,
                             "Electron density should have only one component.");
@@ -675,8 +710,7 @@ namespace dftefe
             const double densNormFactor =
               std::abs(static_cast<double>(numElectrons) /
                        static_cast<double>(totalDensityInQuad));
-            std::vector<double>                       magZInQuadValues(numQuad,
-                                                                         0.0);
+            std::vector<double> magZInQuadValues(numQuad, 0.0);
             utils::MemoryStorage<double, memorySpace> magZInQuadValuesMemspace(
               numQuad);
             atomicElectronicChargeDensityFunction.evaluate(
@@ -715,6 +749,9 @@ namespace dftefe
               }
           }
         d_rdm1Mix->setDescriptors(initMixDescrMap, {});
+        // the spectral rdm1 is what the first XC and Hamiltonian read, so
+        // it has to start from this same density, magnetization included
+        d_rdm1Spectral->setDescriptors(initMixDescrMap, {});
       }
 
       d_p.registerEnd("Pre Init Checks");
@@ -756,9 +793,6 @@ namespace dftefe
           true,
           spinMode,
           d_imageAtomGenerator);
-
-      d_rdm1Spectral->setDescriptors(
-        KohnShamDFTInternal::buildDescrMap(initDescrMap, d_spinMode), {});
 
       d_hamitonianXC =
         std::make_shared<ExchangeCorrelationFE<ValueTypeWaveFunctionBasis,
@@ -852,7 +886,7 @@ namespace dftefe
                        true,  /*useSameScratchInEigenSolver*/
                        spinMode);
 
-          ksEigSolve.setChebyshevPolynomialDegree(1);
+          // ksEigSolve.setChebyshevPolynomialDegree(1);
 
           for (const auto &kPoint : kPoints)
             {
@@ -894,7 +928,7 @@ namespace dftefe
       if (chebyshevPolynomialDegree > 0)
         d_ksEigSolve->setChebyshevPolynomialDegree(chebyshevPolynomialDegree);
 
-      auto spec    = std::make_unique<SpectralRep<
+      auto spec         = std::make_unique<SpectralRep<
         linearAlgebra::blasLapack::scalar_type<ValueTypeWaveFunctionBasis,
                                                ValueTypeWaveFunctionCoeff>,
         memorySpace>>();
@@ -956,7 +990,8 @@ namespace dftefe
                                                      ValueTypeWaveFunctionBasis,
                                                      memorySpace,
                                                      dim>>> &feBMWaveFn,
-        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> & kPoints,
+        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData>
+          &kPoints,
         /* Field data storages poisson solves */
         std::shared_ptr<
           const basis::FEBasisDataStorage<ValueTypeElectrostaticsBasis,
@@ -999,12 +1034,12 @@ namespace dftefe
         std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
           linAlgOpContext,
         /* basis overlap related info */
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContextForInv,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContext,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &                                  MInvContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContextForInv,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MInvContext,
         bool                                 isResidualChebyshevFilter,
         const std::vector<double> &          atomMagZFactors,
         SpinMode                             spinMode,
@@ -1013,7 +1048,11 @@ namespace dftefe
         const size_type                      chebyshevPolynomialDegree,
         const double                         spinMixingEnhancementFactor,
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator)
+                                             imageAtomGenerator,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
@@ -1118,18 +1157,48 @@ namespace dftefe
           ksOrbs[kPoint.first] = std::move(wfnPtr);
         }
 
-      d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
-                                               ValueTypeWaveFunctionCoeff,
-                                               memorySpace,
-                                               dim>>(
-        feBDEXCHamiltonian,
-        feBMWaveFn,
-        kPoints,
-        linAlgOpContext,
-        d_mpiCommDomain,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
-        KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
-        spinMode);
+      // A symmetrised run solves the orbitals only on these k-points and
+      // reaches the rest of the grid by rotating them. The choice is made
+      // here so that whatever is seeded below lands on the right object.
+      if (kPointSymmetrization.spaceGroup == nullptr)
+        d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
+                                                 ValueTypeWaveFunctionCoeff,
+                                                 memorySpace,
+                                                 dim>>(
+          feBDEXCHamiltonian,
+          feBMWaveFn,
+          kPoints,
+          linAlgOpContext,
+          d_mpiCommDomain,
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+          spinMode);
+      else
+        {
+          utils::throwException(
+            basis::SpglibWrapper::isAvailable(),
+            "A k-point symmetrised run needs spglib, which this build of "
+            "dft-efe does not have.");
+          d_rdm1Spectral =
+            std::make_shared<RDM1SpectralKPtSymmFE<ValueTypeWaveFunctionBasis,
+                                                   ValueTypeWaveFunctionCoeff,
+                                                   memorySpace,
+                                                   dim>>(
+              feBDEXCHamiltonian,
+              feBMWaveFn,
+              kPoints,
+              linAlgOpContext,
+              d_mpiCommDomain,
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+              kPointSymmetrization.spaceGroup,
+              kPointSymmetrization.symImagesOfKPoint,
+              kPointSymmetrization.febdsAtSymImage,
+              kPointSymmetrization.febmAtSymImage,
+              std::make_shared<const basis::LinearCellMappingDealii<dim>>(),
+              1e-7, /* tolerance of the inside test */
+              spinMode);
+        }
 
       utils::throwException(densIn.getNumberComponents() == 1,
                             "Electron density should have only one component.");
@@ -1240,8 +1309,7 @@ namespace dftefe
             const double densNormFactor =
               std::abs(static_cast<double>(numElectrons) /
                        static_cast<double>(totalDensityInQuad));
-            std::vector<double>                       magZInQuadValues(numQuad,
-                                                                         0.0);
+            std::vector<double> magZInQuadValues(numQuad, 0.0);
             utils::MemoryStorage<double, memorySpace> magZInQuadValuesMemspace(
               numQuad);
             atomicElectronicChargeDensityFunction.evaluate(
@@ -1280,6 +1348,9 @@ namespace dftefe
               }
           }
         d_rdm1Mix->setDescriptors(initMixDescrMap, {});
+        // the spectral rdm1 is what the first XC and Hamiltonian read, so
+        // it has to start from this same density, magnetization included
+        d_rdm1Spectral->setDescriptors(initMixDescrMap, {});
       }
 
       d_p.registerEnd("Pre Init Checks");
@@ -1323,9 +1394,6 @@ namespace dftefe
           true,
           spinMode,
           d_imageAtomGenerator);
-
-      d_rdm1Spectral->setDescriptors(
-        KohnShamDFTInternal::buildDescrMap(initDescrMap, d_spinMode), {});
 
       d_hamitonianXC =
         std::make_shared<ExchangeCorrelationFE<ValueTypeWaveFunctionBasis,
@@ -1421,7 +1489,7 @@ namespace dftefe
                        true,  /*useSameScratchInEigenSolver*/
                        spinMode);
 
-          ksEigSolve.setChebyshevPolynomialDegree(1);
+          // ksEigSolve.setChebyshevPolynomialDegree(1);
 
           for (const auto &kPoint : kPoints)
             {
@@ -1463,7 +1531,7 @@ namespace dftefe
       if (chebyshevPolynomialDegree > 0)
         d_ksEigSolve->setChebyshevPolynomialDegree(chebyshevPolynomialDegree);
 
-      auto spec    = std::make_unique<SpectralRep<
+      auto spec         = std::make_unique<SpectralRep<
         linearAlgebra::blasLapack::scalar_type<ValueTypeWaveFunctionBasis,
                                                ValueTypeWaveFunctionCoeff>,
         memorySpace>>();
@@ -1530,7 +1598,8 @@ namespace dftefe
                                                      ValueTypeWaveFunctionBasis,
                                                      memorySpace,
                                                      dim>>> &feBMWaveFn,
-        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> & kPoints,
+        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData>
+          &kPoints,
         /* Field data storages poisson solves*/
         std::shared_ptr<
           const basis::FEBasisDataStorage<ValueTypeElectrostaticsBasis,
@@ -1565,12 +1634,12 @@ namespace dftefe
         std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
           linAlgOpContext,
         /* basis overlap related info */
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContextForInv,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContext,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &  MInvContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContextForInv,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MInvContext,
         bool isResidualChebyshevFilter,
         /* TCI related info */
         const atoms::TCIADataParams &        params,
@@ -1581,7 +1650,11 @@ namespace dftefe
         const size_type                      chebyshevPolynomialDegree,
         const double                         spinMixingEnhancementFactor,
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator)
+                                             imageAtomGenerator,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       // , d_densityInQuadValues(electronChargeDensityInput)
@@ -1687,18 +1760,48 @@ namespace dftefe
           ksOrbs[kPoint.first] = std::move(wfnPtr);
         }
 
-      d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
-                                               ValueTypeWaveFunctionCoeff,
-                                               memorySpace,
-                                               dim>>(
-        feBDEXCHamiltonian,
-        feBMWaveFn,
-        kPoints,
-        linAlgOpContext,
-        d_mpiCommDomain,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
-        KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
-        spinMode);
+      // A symmetrised run solves the orbitals only on these k-points and
+      // reaches the rest of the grid by rotating them. The choice is made
+      // here so that whatever is seeded below lands on the right object.
+      if (kPointSymmetrization.spaceGroup == nullptr)
+        d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
+                                                 ValueTypeWaveFunctionCoeff,
+                                                 memorySpace,
+                                                 dim>>(
+          feBDEXCHamiltonian,
+          feBMWaveFn,
+          kPoints,
+          linAlgOpContext,
+          d_mpiCommDomain,
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+          spinMode);
+      else
+        {
+          utils::throwException(
+            basis::SpglibWrapper::isAvailable(),
+            "A k-point symmetrised run needs spglib, which this build of "
+            "dft-efe does not have.");
+          d_rdm1Spectral =
+            std::make_shared<RDM1SpectralKPtSymmFE<ValueTypeWaveFunctionBasis,
+                                                   ValueTypeWaveFunctionCoeff,
+                                                   memorySpace,
+                                                   dim>>(
+              feBDEXCHamiltonian,
+              feBMWaveFn,
+              kPoints,
+              linAlgOpContext,
+              d_mpiCommDomain,
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+              kPointSymmetrization.spaceGroup,
+              kPointSymmetrization.symImagesOfKPoint,
+              kPointSymmetrization.febdsAtSymImage,
+              kPointSymmetrization.febmAtSymImage,
+              std::make_shared<const basis::LinearCellMappingDealii<dim>>(),
+              1e-7, /* tolerance of the inside test */
+              spinMode);
+        }
 
       utils::throwException(densIn.getNumberComponents() == 1,
                             "Electron density should have only one component.");
@@ -1809,8 +1912,7 @@ namespace dftefe
             const double densNormFactor =
               std::abs(static_cast<double>(numElectrons) /
                        static_cast<double>(totalDensityInQuad));
-            std::vector<double>                       magZInQuadValues(numQuad,
-                                                                         0.0);
+            std::vector<double> magZInQuadValues(numQuad, 0.0);
             utils::MemoryStorage<double, memorySpace> magZInQuadValuesMemspace(
               numQuad);
             atomicElectronicChargeDensityFunction.evaluate(
@@ -1849,6 +1951,9 @@ namespace dftefe
               }
           }
         d_rdm1Mix->setDescriptors(initMixDescrMap, {});
+        // the spectral rdm1 is what the first XC and Hamiltonian read, so
+        // it has to start from this same density, magnetization included
+        d_rdm1Spectral->setDescriptors(initMixDescrMap, {});
       }
 
       d_p.registerEnd("Pre Init Checks");
@@ -1960,9 +2065,6 @@ namespace dftefe
           spinMode,
           d_imageAtomGenerator);
 
-      d_rdm1Spectral->setDescriptors(
-        KohnShamDFTInternal::buildDescrMap(initDescrMap, d_spinMode), {});
-
       d_hamitonianXC =
         std::make_shared<ExchangeCorrelationFE<ValueTypeWaveFunctionBasis,
                                                ValueTypeWaveFunctionCoeff,
@@ -2055,7 +2157,7 @@ namespace dftefe
                        true,  /*useSameScratchInEigenSolver*/
                        spinMode);
 
-          ksEigSolve.setChebyshevPolynomialDegree(1);
+          // ksEigSolve.setChebyshevPolynomialDegree(1);
 
           for (const auto &kPoint : kPoints)
             {
@@ -2097,7 +2199,7 @@ namespace dftefe
       if (chebyshevPolynomialDegree > 0)
         d_ksEigSolve->setChebyshevPolynomialDegree(chebyshevPolynomialDegree);
 
-      auto spec    = std::make_unique<SpectralRep<
+      auto spec         = std::make_unique<SpectralRep<
         linearAlgebra::blasLapack::scalar_type<ValueTypeWaveFunctionBasis,
                                                ValueTypeWaveFunctionCoeff>,
         memorySpace>>();
@@ -2162,7 +2264,8 @@ namespace dftefe
                                                      ValueTypeWaveFunctionBasis,
                                                      memorySpace,
                                                      dim>>> &feBMWaveFn,
-        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> & kPoints,
+        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData>
+          &kPoints,
         /* Field data storages poisson solves*/
         std::shared_ptr<
           const basis::FEBasisDataStorage<ValueTypeElectrostaticsBasis,
@@ -2201,19 +2304,23 @@ namespace dftefe
         std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
           linAlgOpContext,
         /* basis overlap related info */
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContextForInv,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContext,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &                        MInvContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContextForInv,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MInvContext,
         bool                       isResidualChebyshevFilter,
         const std::vector<double> &atomMagZFactors,
         SpinMode                   spinMode,
         const size_type            chebyshevPolynomialDegree,
         const double               spinMixingEnhancementFactor,
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator)
+                                             imageAtomGenerator,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
@@ -2383,18 +2490,48 @@ namespace dftefe
           ksOrbs[kPoint.first] = std::move(wfnPtr);
         }
 
-      d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
-                                               ValueTypeWaveFunctionCoeff,
-                                               memorySpace,
-                                               dim>>(
-        feBDEXCHamiltonian,
-        feBMWaveFn,
-        kPoints,
-        linAlgOpContext,
-        d_mpiCommDomain,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
-        KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
-        spinMode);
+      // A symmetrised run solves the orbitals only on these k-points and
+      // reaches the rest of the grid by rotating them. The choice is made
+      // here so that whatever is seeded below lands on the right object.
+      if (kPointSymmetrization.spaceGroup == nullptr)
+        d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
+                                                 ValueTypeWaveFunctionCoeff,
+                                                 memorySpace,
+                                                 dim>>(
+          feBDEXCHamiltonian,
+          feBMWaveFn,
+          kPoints,
+          linAlgOpContext,
+          d_mpiCommDomain,
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+          spinMode);
+      else
+        {
+          utils::throwException(
+            basis::SpglibWrapper::isAvailable(),
+            "A k-point symmetrised run needs spglib, which this build of "
+            "dft-efe does not have.");
+          d_rdm1Spectral =
+            std::make_shared<RDM1SpectralKPtSymmFE<ValueTypeWaveFunctionBasis,
+                                                   ValueTypeWaveFunctionCoeff,
+                                                   memorySpace,
+                                                   dim>>(
+              feBDEXCHamiltonian,
+              feBMWaveFn,
+              kPoints,
+              linAlgOpContext,
+              d_mpiCommDomain,
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+              kPointSymmetrization.spaceGroup,
+              kPointSymmetrization.symImagesOfKPoint,
+              kPointSymmetrization.febdsAtSymImage,
+              kPointSymmetrization.febmAtSymImage,
+              std::make_shared<const basis::LinearCellMappingDealii<dim>>(),
+              1e-7, /* tolerance of the inside test */
+              spinMode);
+        }
 
       utils::throwException(densIn.getNumberComponents() == 1,
                             "Electron density should have only one component.");
@@ -2506,8 +2643,7 @@ namespace dftefe
             const double densNormFactor =
               std::abs(static_cast<double>(numElectrons) /
                        static_cast<double>(totalDensityInQuad));
-            std::vector<double>                       magZInQuadValues(numQuad,
-                                                                         0.0);
+            std::vector<double> magZInQuadValues(numQuad, 0.0);
             utils::MemoryStorage<double, memorySpace> magZInQuadValuesMemspace(
               numQuad);
             atomicElectronicChargeDensityFunction.evaluate(
@@ -2546,6 +2682,9 @@ namespace dftefe
               }
           }
         d_rdm1Mix->setDescriptors(initMixDescrMap, {});
+        // the spectral rdm1 is what the first XC and Hamiltonian read, so
+        // it has to start from this same density, magnetization included
+        d_rdm1Spectral->setDescriptors(initMixDescrMap, {});
       }
 
       d_p.registerEnd("Pre Init Checks");
@@ -2598,9 +2737,6 @@ namespace dftefe
           true,
           spinMode,
           d_imageAtomGenerator);
-
-      d_rdm1Spectral->setDescriptors(
-        KohnShamDFTInternal::buildDescrMap(initDescrMap, d_spinMode), {});
 
       if (d_isNlcc && d_isONCVNonLocPSP)
         d_hamitonianXC =
@@ -2706,7 +2842,7 @@ namespace dftefe
                        true,                   /*useSameScratchInEigenSolver*/
                        spinMode);
 
-          ksEigSolve.setChebyshevPolynomialDegree(1);
+          // ksEigSolve.setChebyshevPolynomialDegree(1);
 
           for (const auto &kPoint : kPoints)
             {
@@ -2743,7 +2879,7 @@ namespace dftefe
       if (chebyshevPolynomialDegree > 0)
         d_ksEigSolve->setChebyshevPolynomialDegree(chebyshevPolynomialDegree);
 
-      auto spec    = std::make_unique<SpectralRep<
+      auto spec         = std::make_unique<SpectralRep<
         linearAlgebra::blasLapack::scalar_type<ValueTypeWaveFunctionBasis,
                                                ValueTypeWaveFunctionCoeff>,
         memorySpace>>();
@@ -2811,7 +2947,8 @@ namespace dftefe
                                                      ValueTypeWaveFunctionBasis,
                                                      memorySpace,
                                                      dim>>> &feBMWaveFn,
-        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> & kPoints,
+        const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData>
+          &kPoints,
         /* Field data storages poisson solves*/
         std::shared_ptr<
           const basis::FEBasisDataStorage<ValueTypeElectrostaticsBasis,
@@ -2850,12 +2987,12 @@ namespace dftefe
         std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
           linAlgOpContext,
         /* basis overlap related info */
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContextForInv,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &MContext,
-        const std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>>
-          &  MInvContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContextForInv,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MContext,
+        const std::map<basis::kpoint::KPointId,
+                       std::shared_ptr<const OpContext>> &MInvContext,
         bool isResidualChebyshevFilter,
         /* TCI related info */
         const atoms::TCIADataParams &params,
@@ -2864,7 +3001,11 @@ namespace dftefe
         const size_type              chebyshevPolynomialDegree,
         const double                 spinMixingEnhancementFactor,
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator)
+                                             imageAtomGenerator,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
@@ -3039,18 +3180,48 @@ namespace dftefe
           ksOrbs[kPoint.first] = std::move(wfnPtr);
         }
 
-      d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
-                                               ValueTypeWaveFunctionCoeff,
-                                               memorySpace,
-                                               dim>>(
-        feBDEXCHamiltonian,
-        feBMWaveFn,
-        kPoints,
-        linAlgOpContext,
-        d_mpiCommDomain,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
-        KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
-        spinMode);
+      // A symmetrised run solves the orbitals only on these k-points and
+      // reaches the rest of the grid by rotating them. The choice is made
+      // here so that whatever is seeded below lands on the right object.
+      if (kPointSymmetrization.spaceGroup == nullptr)
+        d_rdm1Spectral = std::make_shared<RDM1FE<ValueTypeWaveFunctionBasis,
+                                                 ValueTypeWaveFunctionCoeff,
+                                                 memorySpace,
+                                                 dim>>(
+          feBDEXCHamiltonian,
+          feBMWaveFn,
+          kPoints,
+          linAlgOpContext,
+          d_mpiCommDomain,
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+          spinMode);
+      else
+        {
+          utils::throwException(
+            basis::SpglibWrapper::isAvailable(),
+            "A k-point symmetrised run needs spglib, which this build of "
+            "dft-efe does not have.");
+          d_rdm1Spectral =
+            std::make_shared<RDM1SpectralKPtSymmFE<ValueTypeWaveFunctionBasis,
+                                                   ValueTypeWaveFunctionCoeff,
+                                                   memorySpace,
+                                                   dim>>(
+              feBDEXCHamiltonian,
+              feBMWaveFn,
+              kPoints,
+              linAlgOpContext,
+              d_mpiCommDomain,
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
+              kPointSymmetrization.spaceGroup,
+              kPointSymmetrization.symImagesOfKPoint,
+              kPointSymmetrization.febdsAtSymImage,
+              kPointSymmetrization.febmAtSymImage,
+              std::make_shared<const basis::LinearCellMappingDealii<dim>>(),
+              1e-7, /* tolerance of the inside test */
+              spinMode);
+        }
 
       utils::throwException(densIn.getNumberComponents() == 1,
                             "Electron density should have only one component.");
@@ -3166,8 +3337,7 @@ namespace dftefe
             const double densNormFactor =
               std::abs(static_cast<double>(numElectrons) /
                        static_cast<double>(totalDensityInQuad));
-            std::vector<double>                       magZInQuadValues(numQuad,
-                                                                         0.0);
+            std::vector<double> magZInQuadValues(numQuad, 0.0);
             utils::MemoryStorage<double, memorySpace> magZInQuadValuesMemspace(
               numQuad);
             atomicElectronicChargeDensityFunction.evaluate(
@@ -3206,6 +3376,9 @@ namespace dftefe
               }
           }
         d_rdm1Mix->setDescriptors(initMixDescrMap, {});
+        // the spectral rdm1 is what the first XC and Hamiltonian read, so
+        // it has to start from this same density, magnetization included
+        d_rdm1Spectral->setDescriptors(initMixDescrMap, {});
       }
 
       d_p.registerEnd("Pre Init Checks");
@@ -3394,9 +3567,6 @@ namespace dftefe
                                                   "After Elec Init");
       d_p.registerStart("Hamiltonian Components Initilization Exc Op");
 
-      d_rdm1Spectral->setDescriptors(
-        KohnShamDFTInternal::buildDescrMap(initDescrMap, d_spinMode), {});
-
       if (d_isNlcc && d_isONCVNonLocPSP)
         d_hamitonianXC =
           std::make_shared<ExchangeCorrelationFE<ValueTypeWaveFunctionBasis,
@@ -3503,7 +3673,7 @@ namespace dftefe
                        true,                   /*useSameScratchInEigenSolver*/
                        spinMode);
 
-          ksEigSolve.setChebyshevPolynomialDegree(1);
+          // ksEigSolve.setChebyshevPolynomialDegree(1);
 
           for (const auto &kPoint : kPoints)
             {
@@ -3540,7 +3710,7 @@ namespace dftefe
       if (chebyshevPolynomialDegree > 0)
         d_ksEigSolve->setChebyshevPolynomialDegree(chebyshevPolynomialDegree);
 
-      auto spec    = std::make_unique<SpectralRep<
+      auto spec         = std::make_unique<SpectralRep<
         linearAlgebra::blasLapack::scalar_type<ValueTypeWaveFunctionBasis,
                                                ValueTypeWaveFunctionCoeff>,
         memorySpace>>();
@@ -3719,9 +3889,10 @@ namespace dftefe
           const size_type numSpacesS =
             (d_spinMode == SpinMode::Unpolarized) ? 1 : 2;
           std::map<basis::kpoint::KPointId, bool> isConverged =
-            basis::kpoint::sameForEveryKPoint(d_rdm1Spectral->getKPoints(), false);
-          std::map<basis::kpoint::KPointId, std::vector<RealType>> eigSolveResNorm =
-            basis::kpoint::sameForEveryKPoint(
+            basis::kpoint::sameForEveryKPoint(d_rdm1Spectral->getKPoints(),
+                                              false);
+          std::map<basis::kpoint::KPointId, std::vector<RealType>>
+            eigSolveResNorm = basis::kpoint::sameForEveryKPoint(
               d_rdm1Spectral->getKPoints(),
               std::vector<RealType>(numSpacesS * d_numWantedEigenvalues, 0.0));
           bool isAllConverged = false;
@@ -3755,10 +3926,10 @@ namespace dftefe
                           d_kohnShamEnergies.at(
                             kPoint.first)[(iSpin + 1) * d_numWantedEigenvalues -
                                           1]);
-                      d_ksEigSolve->reinitBounds(
-                        d_kohnShamEnergies.at(kPoint.first)[0],
-                        topEig,
-                        iPass > 0);
+                      d_ksEigSolve->reinitBounds(d_kohnShamEnergies.at(
+                                                   kPoint.first)[0],
+                                                 topEig,
+                                                 iPass > 0);
                     }
 
                   if (scfIter == 0 && iPass == 0 &&
@@ -3785,7 +3956,8 @@ namespace dftefe
                       "report a total energy built from the nuclear term "
                       "alone.");
 
-                  eigSolveResNorm.at(kPoint.first) = d_ksEigSolve->getEigenSolveResidualNorm();
+                  eigSolveResNorm.at(kPoint.first) =
+                    d_ksEigSolve->getEigenSolveResidualNorm();
                 }
 
               // Calculate the chemical potential: bisect within the

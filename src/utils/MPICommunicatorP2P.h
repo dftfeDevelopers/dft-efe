@@ -69,6 +69,8 @@ namespace dftefe
           const size_type                                   blockSize,
           std::function<utils::deviceStream_t()>            getStream);
 
+        ~MPICommunicatorP2P();
+
         void
         updateGhostValues(MemoryStorage<ValueType, memorySpace> &dataArray,
                           const size_type communicationChannel = 0);
@@ -95,6 +97,24 @@ namespace dftefe
         accumulateAddLocallyOwnedEnd(
           MemoryStorage<ValueType, memorySpace> &dataArray);
 
+        /*
+         * @Brief This function copies the value from the ghost nodes
+         * to its corresponding local node
+         */
+        void
+        accumulateInsertLocallyOwned(
+          MemoryStorage<ValueType, memorySpace> &dataArray,
+          const size_type                        communicationChannel = 0);
+
+        void
+        accumulateInsertLocallyOwnedBegin(
+          MemoryStorage<ValueType, memorySpace> &dataArray,
+          const size_type                        communicationChannel = 0);
+
+        void
+        accumulateInsertLocallyOwnedEnd(
+          MemoryStorage<ValueType, memorySpace> &dataArray);
+
         std::shared_ptr<const MPIPatternP2P<memorySpace>>
         getMPIPatternP2P() const;
 
@@ -105,6 +125,13 @@ namespace dftefe
         setCommunicationPrecision(communicationPrecision precision);
 
       private:
+        // completes and reports an operation left outstanding at destruction;
+        // reports rather than throws, since a destructor is noexcept
+        void
+        reclaimPendingRequests(bool &                   inFlight,
+                               std::vector<MPIRequest> &requests,
+                               const std::string &      opName);
+
         std::shared_ptr<const MPIPatternP2P<memorySpace>> d_mpiPatternP2P;
 
         size_type d_blockSize;
@@ -126,7 +153,12 @@ namespace dftefe
 
         std::vector<MPIRequest> d_requestsUpdateGhostValues;
         std::vector<MPIRequest> d_requestsAccumulateAddLocallyOwned;
+        std::vector<MPIRequest> d_requestsAccumulateInsertLocallyOwned;
         MPIComm                 d_mpiCommunicator;
+
+        bool d_updateGhostValuesInFlight;
+        bool d_accumulateAddLocallyOwnedInFlight;
+        bool d_accumulateInsertLocallyOwnedInFlight;
 
         communicationProtocol  d_commProtocol;
         communicationPrecision d_commPrecision;

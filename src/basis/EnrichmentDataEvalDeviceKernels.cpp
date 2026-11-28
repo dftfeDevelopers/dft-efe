@@ -26,6 +26,7 @@
 #include <basis/EnrichmentDataEvalKernels.h>
 #include <atoms/AtomSuperpositionFunctionEvalKernels.h>
 #include <atoms/SphericalDataNumerical.h>
+#include <utils/DeviceDataTypeOverloads.h>
 #include <utils/Exceptions.h>
 #include <complex>
 #include <cmath>
@@ -274,6 +275,66 @@ namespace dftefe
         const size_type numPoints,
         ValueType *     output,
         const double *  kPointCoord);
+
+      // Real and complex differ only in how the atomic is issued; the complex
+      // case splits into the two real halves as the utils kernels do.
+      template <typename ValueType>
+      DFTEFE_CREATE_KERNEL(
+        void,
+        changeBasisRepDeviceKernel,
+        {
+          for (size_type i = globalThreadId; i < numEntries * numComponents;
+               i += nThreadsPerBlock * nThreadBlock)
+            {
+              const size_type iEntry = i / numComponents;
+              const size_type iComp  = i - iEntry * numComponents;
+              dftefe::utils::atomicAddWrapper(
+                data + classicalLocalIds[iEntry] * numComponents + iComp,
+                alpha * interfaceCoeffs[iEntry] *
+                  data[enrichmentLocalIds[iEntry] * numComponents + iComp]);
+            }
+        },
+        const size_type  numEntries,
+        const size_type  numComponents,
+        const ValueType  alpha,
+        const size_type *enrichmentLocalIds,
+        const size_type *classicalLocalIds,
+        const ValueType *interfaceCoeffs,
+        ValueType *      data);
+
+      template <>
+      DFTEFE_CREATE_KERNEL(
+        void,
+        changeBasisRepDeviceKernel,
+        {
+          for (size_type i = globalThreadId; i < numEntries * numComponents;
+               i += nThreadsPerBlock * nThreadBlock)
+            {
+              const size_type iEntry = i / numComponents;
+              const size_type iComp  = i - iEntry * numComponents;
+              const dftefe::utils::deviceDoubleComplex contribution =
+                dftefe::utils::mult(
+                  dftefe::utils::mult(alpha, interfaceCoeffs[iEntry]),
+                  data[enrichmentLocalIds[iEntry] * numComponents + iComp]);
+
+              auto *add_real = reinterpret_cast<double *>(
+                data + classicalLocalIds[iEntry] * numComponents + iComp);
+              auto *add_imag = add_real + 1;
+
+              dftefe::utils::atomicAddWrapper(
+                add_real, dftefe::utils::realPartDevice(contribution));
+              dftefe::utils::atomicAddWrapper(
+                add_imag, dftefe::utils::imagPartDevice(contribution));
+            }
+        },
+        const size_type                           numEntries,
+        const size_type                           numComponents,
+        const dftefe::utils::deviceDoubleComplex  alpha,
+        const size_type *                         enrichmentLocalIds,
+        const size_type *                         classicalLocalIds,
+        const dftefe::utils::deviceDoubleComplex *interfaceCoeffs,
+        dftefe::utils::deviceDoubleComplex *      data);
+
     } // namespace
 
     template <typename ValueType>
@@ -570,6 +631,51 @@ namespace dftefe
         }
     }
     
+    template <typename ValueType>
+    void
+    EnrichmentDataEvalKernels<ValueType,
+                              utils::MemorySpace::DEVICE>::
+      changeBasisRep(
+        const utils::MemoryStorage<size_type,
+                                   dftefe::utils::MemorySpace::DEVICE>
+          &enrichmentLocalIds,
+        const utils::MemoryStorage<size_type,
+                                   dftefe::utils::MemorySpace::DEVICE>
+          &classicalLocalIds,
+        const utils::MemoryStorage<ValueType,
+                                   dftefe::utils::MemorySpace::DEVICE>
+          &               interfaceCoeffs,
+        const size_type   numComponents,
+        const ValueType   alpha,
+        ValueType *       data,
+        linearAlgebra::LinAlgOpContext<dftefe::utils::MemorySpace::DEVICE>
+          &linAlgOpContext)
+    {
+      const size_type numEntries = enrichmentLocalIds.size();
+      utils::throwException(
+        classicalLocalIds.size() == numEntries &&
+          interfaceCoeffs.size() == numEntries,
+        "EnrichmentDataEvalKernels::changeBasisRep was given "
+        "enrichment id, classical id and coefficient arrays of unequal "
+        "length.");
+
+      const size_type total     = numEntries * numComponents;
+      const size_type blockSize = utils::DEVICE_BLOCK_SIZE;
+      const size_type gridSize  = (total + blockSize - 1) / blockSize;
+      DFTEFE_LAUNCH_KERNEL(
+        changeBasisRepDeviceKernel,
+        gridSize,
+        blockSize,
+        0,
+        numEntries,
+        numComponents,
+        dftefe::utils::makeDataTypeDeviceCompatible(alpha),
+        dftefe::utils::makeDataTypeDeviceCompatible(enrichmentLocalIds.data()),
+        dftefe::utils::makeDataTypeDeviceCompatible(classicalLocalIds.data()),
+        dftefe::utils::makeDataTypeDeviceCompatible(interfaceCoeffs.data()),
+        dftefe::utils::makeDataTypeDeviceCompatible(data));
+    }
+
     template class EnrichmentDataEvalKernels<double,
                                              utils::MemorySpace::DEVICE>;
     template class EnrichmentDataEvalKernels<std::complex<double>,

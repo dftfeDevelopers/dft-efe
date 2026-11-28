@@ -132,6 +132,6 @@ namespace dftefe
     /**
      * @brief Setting all the MixingDefaults
      */
-    const double MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR = 4.0;
+    const double MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR = 1.0;
   } // end of namespace ksdft
 } // end of namespace dftefe

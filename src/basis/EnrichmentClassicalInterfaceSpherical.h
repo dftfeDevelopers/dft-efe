@@ -143,8 +143,9 @@ namespace dftefe
        * @param[in] fieldName The fieldname of the enrichment function
        */
       EnrichmentClassicalInterfaceSpherical(
-        std::shared_ptr<const TriangulationBase> triangulation,
-        size_type                                feOrder,
+        std::shared_ptr<
+          const FEBasisDofHandler<ValueTypeBasisCoeff, memorySpace, dim>>
+          cfeBasisDofHandler,
         std::shared_ptr<const atoms::AtomSphericalDataContainer>
                                          atomSphericalDataContainer,
         const double                     atomPartitionTolerance,
@@ -186,7 +187,7 @@ namespace dftefe
         const size_type                                   enrichmentBatchSize,
         const size_type                                   cellBlockSize,
         std::shared_ptr<const PeriodicImageAtomGenerator> imageAtomGenerator,
-        const std::map<kpoint::KPointId, kpoint::KPointData> &            kPoints);
+        const std::map<kpoint::KPointId, kpoint::KPointData> &kPoints);
 
       /**
        * @brief Destructor for the class
@@ -222,6 +223,22 @@ namespace dftefe
 
       bool
       isOrthogonalized() const;
+
+      /**
+       * @brief The interface coefficients \f$p_{A,i}\f$, as the enrichment id
+       * to classical FE local id set and the parallel coefficient vector.
+       * Indices are in this class's own space; the EFE global id layout is
+       * not its convention, so a caller translates them itself. Pair an id
+       * with its coefficient through OptimizedIndexSet::getPosition rather
+       * than by assuming an ordering.
+       */
+      const std::unordered_map<global_size_type,
+                               utils::OptimizedIndexSet<size_type>> &
+      getClassicalComponentLocalIdsMap() const;
+
+      const std::unordered_map<global_size_type,
+                               std::vector<ValueTypeBasisData>> &
+      getClassicalComponentCoeffMap() const;
 
       std::vector<std::string>
       getAtomSymbolVec() const;
@@ -299,18 +316,16 @@ namespace dftefe
       const utils::Point &
       getKPointCoord() const;
 
-    private:
-      const std::unordered_map<global_size_type,
-                               utils::OptimizedIndexSet<size_type>> &
-      getClassicalComponentLocalIdsMap() const;
-
-      const std::unordered_map<global_size_type,
-                               std::vector<ValueTypeBasisData>> &
-      getClassicalComponentCoeffMap() const;
-
-      std::shared_ptr<const BasisDofHandler>
+      /**
+       * @brief The classical basis this interface is built against. Both
+       * constructors set it, so it is available whether or not the
+       * enrichment is orthogonalized.
+       */
+      std::shared_ptr<
+        const FEBasisDofHandler<ValueTypeBasisCoeff, memorySpace, dim>>
       getCFEBasisDofHandler() const;
 
+    private:
       void
       getOverlappingEnrichmentInCellsAdditionalData();
 

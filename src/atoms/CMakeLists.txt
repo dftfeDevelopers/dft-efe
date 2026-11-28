@@ -17,6 +17,7 @@ set(DFT-EFE-ATOMS-SOURCES
     SphericalDataNumerical.cpp
     Defaults.cpp
     SphericalHarmonicFunctions.cpp
+    WignerT.cpp
     SmoothCutoffFunctions.cpp
     AtomSphericalDataEnrichment.cpp
     AtomSphericalDataEnrichmentJSON.cpp

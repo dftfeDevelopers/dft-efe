@@ -213,5 +213,21 @@ namespace dftefe
     //      return d_cellItr;
     //    }
 
+
+    template <size_type dim>
+    bool
+    TriangulationCellDealii<dim>::isPointInside(
+      const utils::Point &   point,
+      const CellMappingBase &cellMapping,
+      const double           tol) const
+    {
+      utils::Point parametricPoint(dim, 0.0);
+      this->getParametricPoint(point, cellMapping, parametricPoint);
+      for (size_type iDim = 0; iDim < dim; iDim++)
+        if (parametricPoint[iDim] < -tol || parametricPoint[iDim] > 1.0 + tol)
+          return false;
+      return true;
+    }
+
   } // namespace basis
 } // namespace dftefe

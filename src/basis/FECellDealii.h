@@ -59,6 +59,11 @@ namespace dftefe
       isPointInside(const utils::Point &point) const override;
 
       bool
+      isPointInside(const utils::Point &   point,
+                    const CellMappingBase &cellMapping,
+                    const double           tol) const override;
+
+      bool
       isAtBoundary(const size_type i) const override;
 
       bool

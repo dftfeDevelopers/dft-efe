@@ -554,7 +554,7 @@ namespace dftefe
       // Create Classical FE dof_handler
       d_enrichClassIntfce = enrichmentClassicalInterface;
       d_kPointCoord       = d_enrichClassIntfce->getKPointCoord();
-      d_isOrthogonalized  = enrichmentClassicalInterface->isOrthgonalized();
+      d_isOrthogonalized  = enrichmentClassicalInterface->isOrthogonalized();
       d_atomSphericalDataContainer =
         enrichmentClassicalInterface->getAtomSphericalDataContainer();
       d_atomSymbolVec = enrichmentClassicalInterface->getAtomSymbolVec();
@@ -1828,6 +1828,165 @@ namespace dftefe
                              dim>::getEnrichmentClassicalInterface() const
     {
       return d_enrichClassIntfce;
+    }
+
+    template <typename ValueTypeBasisCoeff,
+              typename ValueTypeBasisData,
+              dftefe::utils::MemorySpace memorySpace,
+              size_type                  dim>
+    void
+    EFEBasisDofHandlerDealii<ValueTypeBasisCoeff,
+                             ValueTypeBasisData,
+                             memorySpace,
+                             dim>::
+      changeBasisRep(
+        linearAlgebra::MultiVector<ValueTypeBasisCoeff, memorySpace> &field,
+        const BasisRep target) const
+    {
+      // the local ids below are built from this handler's layout, so a
+      // vector laid out any other way would be silently mis-indexed;
+      // compatibility is what that needs, not the same partitioner object
+      utils::throwException(
+        field.getMPIPatternP2P()->isCompatible(*this->getMPIPatternP2P()),
+        "EFEBasisDofHandlerDealii::changeBasisRep was given a MultiVector "
+        "whose dof layout differs from this DoF handler's. The field must "
+        "be indexed as the handler the call is made on indexes it.");
+
+      const size_type numComponents = field.getNumberComponents();
+
+      auto enrichmentClassicalInterface =
+        this->getEnrichmentClassicalInterface();
+      if (!enrichmentClassicalInterface->isOrthogonalized())
+        {
+          utils::throwException(
+            target == BasisRep::PRIMITIVE,
+            "EFEBasisDofHandlerDealii::changeBasisRep was asked for the "
+            "orthogonalized representation from a pristine enrichment "
+            "interface, which holds no interface coefficients.");
+
+          // already primitive, so there is nothing to do
+          return;
+        }
+
+      // this handler is orthogonalized, so field is taken to be too and
+      // asking for that representation leaves it as it stands
+      if (target == BasisRep::ORTHOGONALIZED)
+        return;
+
+      auto mpiPatternP2P = field.getMPIPatternP2P();
+      if (d_changeBasisRepPattern != mpiPatternP2P)
+        {
+          const auto &classicalLocalIdsMap =
+            enrichmentClassicalInterface->getClassicalComponentLocalIdsMap();
+          const auto &interfaceCoeffMap =
+            enrichmentClassicalInterface->getClassicalComponentCoeffMap();
+
+          size_type numEntries = 0;
+          for (const auto &pair : interfaceCoeffMap)
+            numEntries += pair.second.size();
+
+          utils::throwException(
+            numEntries > 0,
+            "EFEBasisDofHandlerDealii::changeBasisRep found an orthogonalized "
+            "interface whose interface coefficients are empty, so the "
+            "representation change would silently do nothing.");
+
+          // the enrichment global ids follow every classical one, which is
+          // this class's convention and why the translation lives here
+          const global_size_type enrichmentIdBase =
+            (this->getGlobalRanges())[0].second;
+          auto cfeMPIPatternP2P =
+            enrichmentClassicalInterface->getCFEBasisManager()
+              ->getMPIPatternP2P();
+
+          std::vector<size_type>           enrichmentLocalIds(numEntries, 0);
+          std::vector<size_type>           classicalLocalIds(numEntries, 0);
+          std::vector<ValueTypeBasisCoeff> interfaceCoeffs(numEntries, 0);
+
+          size_type cumulativeEntry = 0;
+          for (const auto &pair : interfaceCoeffMap)
+            {
+              auto iter = classicalLocalIdsMap.find(pair.first);
+              utils::throwException(
+                iter != classicalLocalIdsMap.end(),
+                "EFEBasisDofHandlerDealii::changeBasisRep found an enrichment "
+                "id with interface coefficients but no classical local ids.");
+
+              const size_type enrichmentLocalId =
+                mpiPatternP2P->globalToLocal(enrichmentIdBase + pair.first);
+              const std::vector<size_type> &contiguousRanges =
+                iter->second.getContiguousRanges();
+              for (size_type iRange = 0; iRange < contiguousRanges.size();
+                   iRange += 2)
+                {
+                  for (size_type cfeLocalId = contiguousRanges[iRange];
+                       cfeLocalId < contiguousRanges[iRange + 1];
+                       cfeLocalId++)
+                    {
+                      size_type positionInSet = 0;
+                      bool      found         = false;
+                      iter->second.getPosition(cfeLocalId,
+                                               positionInSet,
+                                               found);
+                      utils::throwException(
+                        found,
+                        "EFEBasisDofHandlerDealii::changeBasisRep could not "
+                        "place a classical local id in its own index set.");
+
+                      enrichmentLocalIds[cumulativeEntry] = enrichmentLocalId;
+                      classicalLocalIds[cumulativeEntry] =
+                        mpiPatternP2P->globalToLocal(
+                          cfeMPIPatternP2P->localToGlobal(cfeLocalId));
+                      interfaceCoeffs[cumulativeEntry] =
+                        (ValueTypeBasisCoeff)pair.second[positionInSet];
+                      cumulativeEntry++;
+                    }
+                }
+            }
+
+          d_changeBasisRepEnrichmentLocalIds.resize(numEntries);
+          d_changeBasisRepClassicalLocalIds.resize(numEntries);
+          d_changeBasisRepCoeffs.resize(numEntries);
+          utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
+            numEntries,
+            d_changeBasisRepEnrichmentLocalIds.data(),
+            enrichmentLocalIds.data());
+          utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
+            numEntries,
+            d_changeBasisRepClassicalLocalIds.data(),
+            classicalLocalIds.data());
+          utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
+            numEntries,
+            d_changeBasisRepCoeffs.data(),
+            interfaceCoeffs.data());
+
+          d_changeBasisRepPattern = mpiPatternP2P;
+        }
+
+      // in place: the classical ids written and the enrichment ids read come
+      // from disjoint global ranges, so no entry is both source and target
+      EnrichmentDataEvalKernels<ValueTypeBasisCoeff, memorySpace>::
+        changeBasisRep(d_changeBasisRepEnrichmentLocalIds,
+                       d_changeBasisRepClassicalLocalIds,
+                       d_changeBasisRepCoeffs,
+                       numComponents,
+                       (ValueTypeBasisCoeff)(-1.0),
+                       field.begin(),
+                       *(enrichmentClassicalInterface->getLinAlgOpContext()));
+    }
+
+    template <typename ValueTypeBasisCoeff,
+              typename ValueTypeBasisData,
+              dftefe::utils::MemorySpace memorySpace,
+              size_type                  dim>
+    BasisRep
+    EFEBasisDofHandlerDealii<ValueTypeBasisCoeff,
+                             ValueTypeBasisData,
+                             memorySpace,
+                             dim>::getBasisRep() const
+    {
+      return this->isOrthogonalized() ? BasisRep::ORTHOGONALIZED :
+                                        BasisRep::PRIMITIVE;
     }
 
     template <typename ValueTypeBasisCoeff,

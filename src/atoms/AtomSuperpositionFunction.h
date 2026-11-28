@@ -27,6 +27,7 @@
 #define dftefeAtomSuperpositionFunction_h
 
 #include <utils/ScalarSpatialFunction.h>
+#include <utils/Exceptions.h>
 #include <utils/TypeConfig.h>
 #include <utils/Point.h>
 #include <utils/MemorySpaceType.h>
@@ -76,6 +77,16 @@ namespace dftefe
                const double                    constant    = 1.0,
                const std::vector<double> &     atomWeights = {}) const
       {
+        // the weights are read by the same atom id as the coordinates, so a
+        // shorter list would be read past its end for every atom beyond it
+        utils::throwException(
+          atomWeights.empty() ||
+            atomWeights.size() == d_atomCoordinatesVec.size(),
+          "AtomSuperpositionFunction \"" + d_fieldName +
+            "\" was given per-atom weights for a different number of atoms "
+            "than the " +
+            std::to_string(d_atomCoordinatesVec.size()) +
+            " it holds.");
 #ifdef DFTEFE_WITH_DEVICE
         if (memorySpace == utils::MemorySpace::DEVICE)
           evalDevice(numPoints, atomSupType, constant, t, q, atomWeights);

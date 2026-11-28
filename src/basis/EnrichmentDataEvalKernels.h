@@ -144,6 +144,19 @@ namespace dftefe
         ValueType *output,
         linearAlgebra::LinAlgOpContext<memorySpace> &linAlgOpContext,
         const double *                               kPointCoord = nullptr);
+
+      // In place: c_i += alpha * p_{A,i} * d_A over the sparse (A, i) pairs,
+      // alpha -1 one way and +1 back. Safe in place because the two id sets
+      // are disjoint. Ids are EFE-local, so the caller owns the layout.
+      static void
+      changeBasisRep(
+        const utils::MemoryStorage<size_type, memorySpace> &enrichmentLocalIds,
+        const utils::MemoryStorage<size_type, memorySpace> &classicalLocalIds,
+        const utils::MemoryStorage<ValueType, memorySpace> &interfaceCoeffs,
+        const size_type                                     numComponents,
+        const ValueType                                     alpha,
+        ValueType *                                         data,
+        linearAlgebra::LinAlgOpContext<memorySpace> &       linAlgOpContext);
     }; // end of class EnrichmentDataEvalKernels
 
 #ifdef DFTEFE_WITH_DEVICE
@@ -210,6 +223,26 @@ namespace dftefe
         linearAlgebra::LinAlgOpContext<dftefe::utils::MemorySpace::DEVICE>
           &           linAlgOpContext,
         const double *kPointCoord = nullptr);
+
+      // In place: c_i += alpha * p_{A,i} * d_A over the sparse (A, i) pairs,
+      // alpha -1 one way and +1 back. Safe in place because the two id sets
+      // are disjoint. Ids are EFE-local, so the caller owns the layout.
+      static void
+      changeBasisRep(
+        const utils::MemoryStorage<size_type,
+                                   dftefe::utils::MemorySpace::DEVICE>
+          &enrichmentLocalIds,
+        const utils::MemoryStorage<size_type,
+                                   dftefe::utils::MemorySpace::DEVICE>
+          &classicalLocalIds,
+        const utils::MemoryStorage<ValueType,
+                                   dftefe::utils::MemorySpace::DEVICE>
+          &               interfaceCoeffs,
+        const size_type   numComponents,
+        const ValueType   alpha,
+        ValueType *       data,
+        linearAlgebra::LinAlgOpContext<dftefe::utils::MemorySpace::DEVICE>
+          &linAlgOpContext);
     }; // end of class EnrichmentDataEvalKernels
 #endif
   } // end of namespace basis

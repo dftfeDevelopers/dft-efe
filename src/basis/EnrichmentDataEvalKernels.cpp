@@ -24,6 +24,7 @@
  */
 
 #include <basis/EnrichmentDataEvalKernels.h>
+#include <utils/Exceptions.h>
 #include <atoms/AtomSuperpositionFunctionEvalKernels.h>
 #include <complex>
 #include <cmath>
@@ -365,6 +366,38 @@ namespace dftefe
           cumulativeEnrich += numEnrichInCell;
           cumulativeQuad += numQuadInCell;
           cumulativeOutput += numEnrichInCell * numQuadInCell * dim;
+        }
+    }
+
+    template <typename ValueType, utils::MemorySpace memorySpace>
+    void
+    EnrichmentDataEvalKernels<ValueType, memorySpace>::changeBasisRep(
+      const utils::MemoryStorage<size_type, memorySpace> &enrichmentLocalIds,
+      const utils::MemoryStorage<size_type, memorySpace> &classicalLocalIds,
+      const utils::MemoryStorage<ValueType, memorySpace> &interfaceCoeffs,
+      const size_type                                     numComponents,
+      const ValueType                                     alpha,
+      ValueType *                                         data,
+      linearAlgebra::LinAlgOpContext<memorySpace> &       linAlgOpContext)
+    {
+      const size_type numEntries = enrichmentLocalIds.size();
+      utils::throwException(
+        classicalLocalIds.size() == numEntries &&
+          interfaceCoeffs.size() == numEntries,
+        "EnrichmentDataEvalKernels::changeBasisRep was given "
+        "enrichment id, classical id and coefficient arrays of unequal "
+        "length.");
+
+      const size_type *enrichIds = enrichmentLocalIds.data();
+      const size_type *classIds  = classicalLocalIds.data();
+      const ValueType *coeffs    = interfaceCoeffs.data();
+      for (size_type iEntry = 0; iEntry < numEntries; iEntry++)
+        {
+          const ValueType scale = alpha * coeffs[iEntry];
+          const size_type src   = enrichIds[iEntry] * numComponents;
+          const size_type dst   = classIds[iEntry] * numComponents;
+          for (size_type iComp = 0; iComp < numComponents; iComp++)
+            data[dst + iComp] += scale * data[src + iComp];
         }
     }
 

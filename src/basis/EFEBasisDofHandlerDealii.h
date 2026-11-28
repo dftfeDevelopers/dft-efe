@@ -37,6 +37,8 @@
 #  include <utils/MPITypes.h>
 #  include <utils/MPIWrapper.h>
 #  include <linearAlgebra/LinAlgOpContext.h>
+#  include <linearAlgebra/MultiVector.h>
+#  include <utils/MemoryStorage.h>
 
 /// dealii includes
 #  include <deal.II/dofs/dof_handler.h>
@@ -277,11 +279,43 @@ namespace dftefe
       bool
       isOrthogonalized() const override;
 
+      BasisRep
+      getBasisRep() const override;
+
+      /**
+       * @brief An orthogonalized interface reaches PRIMITIVE by subtracting
+       * the classical component of every enrichment; a pristine one is
+       * primitive already and cannot produce ORTHOGONALIZED.
+       */
+      void
+      changeBasisRep(
+        linearAlgebra::MultiVector<ValueTypeBasisCoeff, memorySpace> &field,
+        const BasisRep target) const override;
+
+      // the out-of-place form is not virtual, so declaring the override above
+      // would otherwise hide it from callers holding this derived type
+      using EFEBasisDofHandler<ValueTypeBasisCoeff,
+                               ValueTypeBasisData,
+                               memorySpace,
+                               dim>::changeBasisRep;
+
       size_type
       totalRanges() const override;
 
 
     private:
+      // built on the first changeBasisRep call, when the partitioner that
+      // fixes the local indexing is first seen; d_changeBasisRepPattern
+      // records which partitioner they were built against
+      mutable utils::MemoryStorage<size_type, memorySpace>
+        d_changeBasisRepEnrichmentLocalIds;
+      mutable utils::MemoryStorage<size_type, memorySpace>
+        d_changeBasisRepClassicalLocalIds;
+      mutable utils::MemoryStorage<ValueTypeBasisCoeff, memorySpace>
+        d_changeBasisRepCoeffs;
+      mutable std::shared_ptr<const utils::mpi::MPIPatternP2P<memorySpace>>
+        d_changeBasisRepPattern;
+
       std::shared_ptr<dealii::DoFHandler<dim>> d_dofHandler;
       bool                                     d_isVariableDofsPerCell;
       std::vector<std::shared_ptr<FECellBase>> d_localCells;

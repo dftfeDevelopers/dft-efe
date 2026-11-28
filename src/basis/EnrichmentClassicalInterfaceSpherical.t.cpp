@@ -108,7 +108,7 @@ namespace dftefe
         const std::string                fieldName,
         std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
                                    linAlgOpContext,
-        const utils::mpi::MPIComm &comm,
+        const utils::mpi::MPIComm &                       comm,
         const size_type            enrichmentBatchSize,
         const size_type            cellBlockSize,
         std::shared_ptr<const PeriodicImageAtomGenerator> imageAtomGenerator,
@@ -140,9 +140,9 @@ namespace dftefe
 
       utils::throwException<utils::InvalidArgument>(
         isGammaPoint ||
-          !std::is_same<ValueTypeBasisData,
-                        linearAlgebra::blasLapack::real_type<
-                          ValueTypeBasisData>>::value,
+          !std::is_same<
+            ValueTypeBasisData,
+            linearAlgebra::blasLapack::real_type<ValueTypeBasisData>>::value,
         "EnrichmentClassicalInterfaceSpherical: a non-zero k needs a complex "
         "ValueTypeBasisData, since the enrichment carries e^{-ik.x}.");
 
@@ -466,8 +466,8 @@ namespace dftefe
           std::shared_ptr<linearAlgebra::LinearSolverImpl<ValueTypeBasisData,
                                                           ValueTypeBasisCoeff,
                                                           memorySpace>>
-            CGSolve =
-              std::make_shared<linearAlgebra::CGLinearSolver<ValueTypeBasisData,
+            CGSolve = std::make_shared<
+              linearAlgebra::CGLinearSolver<ValueTypeBasisData,
                                                              ValueTypeBasisCoeff,
                                                              memorySpace>>(
                 L2ProjectionDefaults<memorySpace>::MAX_ITER,
@@ -634,6 +634,45 @@ namespace dftefe
             }
           cellIndex++;
         }
+
+      // Putting back the cells the coefficient threshold dropped from inside
+      // an enrichment's own cutoff costs around a quarter more enrichments
+      const bool keepPristineCutoffCellsAfterAlgebraicNarrowing = false;
+
+      if (keepPristineCutoffCellsAfterAlgebraicNarrowing)
+        {
+          const std::vector<std::vector<global_size_type>>
+            pristineOverlappingEnrichmentIdsInCells =
+              d_enrichmentIdsPartition
+                ->pristineOverlappingEnrichmentIdsInCells();
+
+          for (size_type iCell = 0;
+               iCell < overlappingEnrichmentIdsInCells.size();
+               iCell++)
+            {
+              const std::vector<global_size_type> &pristineInCell =
+                pristineOverlappingEnrichmentIdsInCells[iCell];
+              std::vector<global_size_type> &narrowedInCell =
+                overlappingEnrichmentIdsInCells[iCell];
+              const size_type numNarrowed = narrowedInCell.size();
+
+              size_type numToAdd = 0;
+              for (auto iEnrich : pristineInCell)
+                if (std::find(narrowedInCell.begin(),
+                              narrowedInCell.begin() + numNarrowed,
+                              iEnrich) == narrowedInCell.begin() + numNarrowed)
+                  numToAdd++;
+
+              narrowedInCell.resize(numNarrowed + numToAdd, 0);
+              size_type iAdd = numNarrowed;
+              for (auto iEnrich : pristineInCell)
+                if (std::find(narrowedInCell.begin(),
+                              narrowedInCell.begin() + numNarrowed,
+                              iEnrich) == narrowedInCell.begin() + numNarrowed)
+                  narrowedInCell[iAdd++] = iEnrich;
+            }
+        }
+
       d_enrichmentIdsPartition->modifyNumCellsOverlapWithEnrichments(
         overlappingEnrichmentIdsInCells);
 
@@ -756,7 +795,7 @@ namespace dftefe
         const size_type                                   enrichmentBatchSize,
         const size_type                                   cellBlockSize,
         std::shared_ptr<const PeriodicImageAtomGenerator> imageAtomGenerator,
-        const std::map<kpoint::KPointId, kpoint::KPointData> &            kPoints)
+        const std::map<kpoint::KPointId, kpoint::KPointData> &kPoints)
     {
       utils::throwException<utils::InvalidArgument>(
         !kPoints.empty(),
@@ -920,8 +959,9 @@ namespace dftefe
                                           memorySpace,
                                           dim>::
       EnrichmentClassicalInterfaceSpherical(
-        std::shared_ptr<const TriangulationBase> triangulation,
-        size_type                                feOrder,
+        std::shared_ptr<
+          const FEBasisDofHandler<ValueTypeBasisCoeff, memorySpace, dim>>
+          cfeBasisDofHandler,
         std::shared_ptr<const atoms::AtomSphericalDataContainer>
                                          atomSphericalDataContainer,
         const double                     atomPartitionTolerance,
@@ -937,10 +977,11 @@ namespace dftefe
       , d_atomSymbolVec(atomSymbolVec)
       , d_atomCoordinatesVec(atomCoordinatesVec)
       , d_fieldName(fieldName)
-      , d_triangulation(triangulation)
+      , d_triangulation(cfeBasisDofHandler->getTriangulation())
+      , d_cfeBasisDofHandler(cfeBasisDofHandler)
       , d_overlappingEnrichmentIdsInCells(0)
       , d_linAlgOpContext(nullptr)
-      , d_feOrder(feOrder)
+      , d_feOrder(cfeBasisDofHandler->getFEOrder(0))
       , d_comm(comm)
       , d_sphericalDataNumericalFuncPtrVec(nullptr)
       , d_kPointCoord(kPointCoord)
@@ -958,9 +999,9 @@ namespace dftefe
 
       utils::throwException<utils::InvalidArgument>(
         isGammaPoint ||
-          !std::is_same<ValueTypeBasisData,
-                        linearAlgebra::blasLapack::real_type<
-                          ValueTypeBasisData>>::value,
+          !std::is_same<
+            ValueTypeBasisData,
+            linearAlgebra::blasLapack::real_type<ValueTypeBasisData>>::value,
         "EnrichmentClassicalInterfaceSpherical: a non-zero k needs a complex "
         "ValueTypeBasisData, since the enrichment carries e^{-ik.x}.");
 
@@ -994,8 +1035,8 @@ namespace dftefe
 
       std::vector<utils::Point> cellVertices(0, utils::Point(dim, 0.0));
       std::vector<std::vector<utils::Point>> cellVerticesVector(0);
-      auto                                   cell = triangulation->beginLocal();
-      auto                                   endc = triangulation->endLocal();
+      auto cell = d_triangulation->beginLocal();
+      auto endc = d_triangulation->endLocal();
 
       size_type locallyOwnedCellsInTriangulation = 0;
 
@@ -1049,7 +1090,7 @@ namespace dftefe
         minbound,
         maxbound,
         0,
-        triangulation->getDomainVectors(),
+        d_triangulation->getDomainVectors(),
         d_triangulation->getPeriodicFlags(),
         cellVerticesVector,
         comm,
@@ -1218,17 +1259,13 @@ namespace dftefe
               typename ValueTypeBasisData,
               utils::MemorySpace memorySpace,
               size_type          dim>
-    std::shared_ptr<const BasisDofHandler>
+    std::shared_ptr<
+      const FEBasisDofHandler<ValueTypeBasisCoeff, memorySpace, dim>>
     EnrichmentClassicalInterfaceSpherical<ValueTypeBasisCoeff,
                                           ValueTypeBasisData,
                                           memorySpace,
                                           dim>::getCFEBasisDofHandler() const
     {
-      if (!d_isOrthogonalized)
-        utils::throwException(
-          false,
-          "Cannot call getCFEBasisDofHandler() for no orthogonalization of EFE mesh.");
-
       return d_cfeBasisDofHandler;
     }
 

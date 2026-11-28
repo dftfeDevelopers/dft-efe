@@ -122,6 +122,14 @@ namespace dftefe
       std::vector<std::vector<global_size_type>>
       overlappingEnrichmentIdsInCells() const;
 
+      /**
+       * @brief The per-cell overlap at the enrichments' own reach, i.e. without
+       * the additionalCutoff padding. It is geometric truth about the
+       * enrichments, so no later narrowing applies to it.
+       */
+      std::vector<std::vector<global_size_type>>
+      pristineOverlappingEnrichmentIdsInCells() const;
+
       std::pair<global_size_type, global_size_type>
       locallyOwnedEnrichmentIds() const;
 
@@ -212,6 +220,8 @@ namespace dftefe
       std::vector<global_size_type> d_newAtomIdToEnrichmentIdOffset;
       std::vector<std::vector<global_size_type>>
         d_overlappingEnrichmentIdsInCells;
+      std::vector<std::vector<global_size_type>>
+        d_pristineOverlappingEnrichmentIdsInCells;
       std::pair<global_size_type, global_size_type> d_locallyOwnedEnrichmentIds;
       std::vector<global_size_type>                 d_ghostEnrichmentIds;
       std::unordered_map<global_size_type, size_type>

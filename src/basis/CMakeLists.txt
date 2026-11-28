@@ -25,6 +25,9 @@ set(DFT-EFE-BASIS-SOURCES
 	TriangulationCellDealii.cpp
 	PeriodicImageAtomGenerator.cpp
 	ReciprocalLattice.cpp
+	SpglibWrapper.cpp
+	SpaceGroup.cpp
+	MapPointsToCells.cpp
 	TriangulationDealiiSerial.cpp
 	LinearCellMappingDealii.cpp
 	ParentToChildCellsManagerDealii.cpp
@@ -109,6 +112,22 @@ IF ("${GPU_LANG}" STREQUAL "sycl")
 set_target_properties(dft-efe-basis PROPERTIES LINK_FLAGS ${CMAKE_SYCL_FLAGS})
 ENDIF()
 ENDIF()
+
+IF (DEFINED SPGLIB_DIR)
+  FIND_LIBRARY(SPGLIB_LIBRARY
+    NAMES symspg
+    HINTS ${SPGLIB_DIR}/lib ${SPGLIB_DIR}/lib64
+    NO_DEFAULT_PATH)
+  IF(SPGLIB_LIBRARY STREQUAL "SPGLIB_LIBRARY-NOTFOUND")
+      MESSAGE(FATAL_ERROR "-- SPGLib was not found in ${SPGLIB_DIR}")
+  ENDIF()
+  MESSAGE("-- Use SPGLib from ${SPGLIB_DIR}")
+  add_compile_definitions(DFTEFE_WITH_SPGLIB)
+  TARGET_LINK_LIBRARIES(dft-efe-basis PRIVATE "${SPGLIB_LIBRARY}")
+  TARGET_INCLUDE_DIRECTORIES (dft-efe-basis PRIVATE "${SPGLIB_DIR}/include")
+ELSE()
+  MESSAGE("-- SPGLIB_DIR not set; building without k-point symmetrization.")
+ENDIF (DEFINED SPGLIB_DIR)
 
 include_directories(../)
 

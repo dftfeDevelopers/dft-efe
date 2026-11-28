@@ -32,6 +32,16 @@ namespace dftefe
       virtual bool
       isPointInside(const utils::Point &point) const = 0;
 
+      /**
+       * @brief isPointInside with a tolerance on the parametric coordinates,
+       * so a point on a face is claimed rather than lost to round-off. The
+       * mapping is a parameter because a cell holds none.
+       */
+      virtual bool
+      isPointInside(const utils::Point &   point,
+                    const CellMappingBase &cellMapping,
+                    const double           tol) const = 0;
+
       virtual bool
       isAtBoundary(const size_type i) const = 0;
 

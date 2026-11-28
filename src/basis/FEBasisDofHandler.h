@@ -33,6 +33,9 @@
 #include <basis/FECellBase.h>
 #include <basis/ConstraintsLocal.h>
 #include <utils/MPIPatternP2P.h>
+#include <utils/MemoryTransfer.h>
+#include <utils/Exceptions.h>
+#include <linearAlgebra/MultiVector.h>
 #include <map>
 namespace dftefe
 {
@@ -43,6 +46,14 @@ namespace dftefe
     {
       CLASSICAL,
       ENRICHED
+    };
+
+    // Which representation a set of coefficients is wanted in. PRIMITIVE is
+    // the basis as built; ORTHOGONALIZED the variant some bases also carry.
+    enum class BasisRep
+    {
+      PRIMITIVE,
+      ORTHOGONALIZED
     };
     /**
      * An abstract class to handle finite element (FE) basis related operations,
@@ -184,6 +195,79 @@ namespace dftefe
       virtual void
       getLocallyActiveDofIds(
         std::vector<global_size_type> &locallyActiveDofIds) const = 0;
+
+      /**
+       * @brief Which representation this handler's coefficients are in. A
+       * basis admitting only one is PRIMITIVE; this is fixed when the
+       * handler is built, not a flag that can be flipped.
+       */
+      virtual BasisRep
+      getBasisRep() const
+      {
+        return BasisRep::PRIMITIVE;
+      }
+
+      /**
+       * @brief Rewrites field in place into the representation named by
+       * target. field is assumed, not checked, to be in this handler's own
+       * representation, so it must not be passed through this call twice.
+       */
+      virtual void
+      changeBasisRep(
+        linearAlgebra::MultiVector<ValueTypeBasisCoeff, memorySpace> &field,
+        const BasisRep target) const
+      {
+        utils::throwException(
+          target == BasisRep::PRIMITIVE,
+          "FEBasisDofHandler::changeBasisRep was asked for the orthogonalized "
+          "representation from a basis that admits only the primitive one.");
+
+        // compatibility, not the same object: the transform is applied by
+        // local index, so a field laid out identically by a sibling
+        // handler's partitioner is indexed the same way
+        utils::throwException(
+          field.getMPIPatternP2P()->isCompatible(*this->getMPIPatternP2P()),
+          "FEBasisDofHandler::changeBasisRep was given a MultiVector whose "
+          "dof layout differs from this DoF handler's. The field must be "
+          "indexed as the handler the call is made on indexes it.");
+      }
+
+      /**
+       * @brief Writes inField into outField in the representation named by
+       * target, leaving inField as it was. Copies, then defers to the
+       * in-place form above, so the two cannot disagree.
+       */
+      void
+      changeBasisRep(
+        const linearAlgebra::MultiVector<ValueTypeBasisCoeff, memorySpace>
+          &inField,
+        linearAlgebra::MultiVector<ValueTypeBasisCoeff, memorySpace> &outField,
+        const BasisRep target) const
+      {
+        // both, and before the copy: a partitioner differing only in its
+        // ghost tail still gives a shorter localSize, so deferring the
+        // outField check to the in-place call would overrun it first
+        utils::throwException(
+          inField.getMPIPatternP2P()->isCompatible(
+            *this->getMPIPatternP2P()) &&
+            outField.getMPIPatternP2P()->isCompatible(
+              *this->getMPIPatternP2P()),
+          "FEBasisDofHandler::changeBasisRep was given a MultiVector whose "
+          "dof layout differs from this DoF handler's. Both fields must be "
+          "indexed as the handler the call is made on indexes them.");
+
+        utils::throwException(
+          inField.getNumberComponents() == outField.getNumberComponents(),
+          "FEBasisDofHandler::changeBasisRep was given fields with different "
+          "numbers of components, so the copy would run past outField.");
+
+        utils::MemoryTransfer<memorySpace, memorySpace>::copy(
+          inField.localSize() * inField.getNumberComponents(),
+          outField.begin(),
+          inField.begin());
+
+        this->changeBasisRep(outField, target);
+      }
 
     }; // end of FEBasisDofHandler
   }    // end of namespace basis

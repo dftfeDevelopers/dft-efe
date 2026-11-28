@@ -4,6 +4,8 @@
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
 #include <basis/LinearCellMappingDealii.h>
+#include <basis/SpaceGroup.h>
+#include <basis/SpglibWrapper.h>
 #include <basis/EFEBasisDofHandlerDealii.h>
 #include <basis/EFEBDSOnTheFlyComputeDealii.h>
 #include <basis/FEBasisOperations.h>
@@ -523,33 +525,13 @@ int main(int argc, char** argv)
     parameterInputFileName, "samplingShiftZ", rootCout, true, false, 0) != 0);
 
   utils::throwException(
-    useGroupSymmetry == 0,
-    "useGroupSymmetry: reducing the k-points by the point group is not "
-    "implemented.");
-  utils::throwException(
     kPointRuleFile.empty(),
     "kPointRuleFile: reading the k-points from a file is not implemented; use "
     "the Monkhorst-Pack parameters samplingPoints* and samplingShift*.");
 
+  // The k-points are generated once the atoms are known, since reducing
+  // them to the irreducible wedge needs the space group.
   std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> kPoints;
-  basis::ReciprocalLattice(domainVectors)
-    .generateMonkhorstPackGrid(samplingPoints,
-                               isPeriodicFlags,
-                               samplingShift,
-                               useTimeReversalSymmetry != 0,
-                               kPoints);
-  // a non-periodic direction has k = 0 only, whatever was asked for
-  for (size_type iDim = 0; iDim < dim; iDim++)
-    if (!isPeriodicFlags[iDim] &&
-        (samplingPoints[iDim] > 1 || samplingShift[iDim]))
-      rootCout << "Warning: direction " << iDim
-               << " is not periodic, so its k-point sampling is ignored.\n";
-  rootCout << "Number of k-points: " << kPoints.size() << "\n";
-  for (const auto &kPoint : kPoints)
-    rootCout << "k-point " << (size_type)kPoint.first << ": ("
-             << kPoint.second.coord[0] << ", " << kPoint.second.coord[1]
-             << ", " << kPoint.second.coord[2]
-             << "), weight " << kPoint.second.weight << "\n";
 
   // //Uniform mesh creation
   // std::vector<dftefe::size_type>         subdivisions = {10, 10, 10};
@@ -783,6 +765,64 @@ int main(int argc, char** argv)
                                                         enrichmentAdditionalParamsVtot :
                                                         enrichmentAdditionalParams);
 
+  // The space group is what reduces the k-points, and it needs the atoms,
+  // so both come after the coordinate file has been read. Magnetic moments
+  // are passed only for a spin polarised run, where a spin arrangement can
+  // break a symmetry the positions alone would allow; in an unpolarised one
+  // the moments play no part and would reduce the group for nothing.
+  std::shared_ptr<const basis::SpaceGroup> spaceGroup = nullptr;
+  std::map<basis::kpoint::KPointId, std::vector<basis::kpoint::SymImage>>
+    symImagesOfKPoint;
+  if (useGroupSymmetry != 0)
+    {
+      utils::throwException(
+        basis::SpglibWrapper::isAvailable(),
+        "useGroupSymmetry needs spglib, which this build of dft-efe does "
+        "not have. Configure with --SPGLIB_DIR, or set "
+        "useGroupSymmetry = 0.");
+      spaceGroup =
+        std::make_shared<const basis::SpaceGroup>(domainVectors,
+                                                  atomCoordinatesVec,
+                                                  atomSymbolVec,
+                                                  1e-8,
+                                                  spinMode ==
+                                                      ksdft::SpinMode::
+                                                        Unpolarized ?
+                                                    std::vector<double>() :
+                                                    atomMagMomentsVec);
+      rootCout << "Space group operations found: " << spaceGroup->nSymOps()
+               << "\n";
+    }
+
+  basis::ReciprocalLattice(domainVectors)
+    .generateMonkhorstPackGrid(samplingPoints,
+                               isPeriodicFlags,
+                               samplingShift,
+                               useTimeReversalSymmetry != 0,
+                               kPoints,
+                               spaceGroup.get(),
+                               spaceGroup == nullptr ? nullptr :
+                                                       &symImagesOfKPoint);
+  // a non-periodic direction has k = 0 only, whatever was asked for
+  for (size_type iDim = 0; iDim < dim; iDim++)
+    if (!isPeriodicFlags[iDim] &&
+        (samplingPoints[iDim] > 1 || samplingShift[iDim]))
+      rootCout << "Warning: direction " << iDim
+               << " is not periodic, so its k-point sampling is ignored.\n";
+  rootCout << "Number of k-points: " << kPoints.size() << "\n";
+  for (const auto &kPoint : kPoints)
+    rootCout << "k-point " << (size_type)kPoint.first << ": ("
+             << kPoint.second.coord[0] << ", " << kPoint.second.coord[1]
+             << ", " << kPoint.second.coord[2] << "), weight "
+             << kPoint.second.weight << "\n";
+  if (spaceGroup != nullptr)
+    {
+      size_type numImagesToUnfold = 0;
+      for (const auto &keyAndImages : symImagesOfKPoint)
+        numImagesToUnfold += keyAndImages.second.size() - 1;
+      rootCout << "Symmetry images to unfold: " << numImagesToUnfold << "\n";
+    }
+
   // rho_at and phi_at may come from their own atomic reference. A high
   // temperature reference leaves fractional occupancy in diffuse states, so
   // its rho_at carries charge far past any usable enrichment cutoff.
@@ -926,6 +966,7 @@ int main(int argc, char** argv)
   std::vector<utils::Point> extendedAtomCoordinatesVec = atomCoordinatesVec;
   std::vector<std::string>  extendedAtomSymbolVec      = atomSymbolVec;
   std::vector<double>       extendedAtomChargesVec     = atomChargesVec;
+  std::vector<double>       extendedAtomMagZFactors    = atomMagZFactors;
   if (imageAtomGenerator != nullptr)
     {
       imageAtomGenerator->getExtendedAtoms(atomCoordinatesVec,
@@ -938,6 +979,18 @@ int main(int argc, char** argv)
       for (dftefe::size_type j = 0; j < imageIds.size(); j++)
         extendedAtomSymbolVec[atomSymbolVec.size() + j] =
           atomSymbolVec[imageIds[j]];
+
+      // the superposition reads a per-atom weight by the same atom id it
+      // reads the coordinates by, so the magnetic moments have to cover the
+      // image atoms as well
+      if (!atomMagZFactors.empty())
+        {
+          extendedAtomMagZFactors.resize(atomMagZFactors.size() +
+                                         imageIds.size());
+          for (dftefe::size_type j = 0; j < imageIds.size(); j++)
+            extendedAtomMagZFactors[atomMagZFactors.size() + j] =
+              atomMagZFactors[imageIds[j]];
+        }
 
       rootCout << "Extended atoms: full " << extendedAtomCoordinatesVec.size()
                << " (rho_at, phi_at)\n";
@@ -1536,6 +1589,111 @@ int main(int argc, char** argv)
         <basis::FEBasisManager<ValueTypeWaveFunctionCoeff, ValueTypeWaveFunctionBasis, memorySpace,dim>>
           (basisDofHandlerWaveFn.at(kPoint.first));
 
+    // The symmetry images are evaluated in a PRISTINE basis at each image's
+    // own k, the rotated coefficients being in that representation. One per
+    // image, built from the same classical basis the irreducible ones use.
+    std::map<basis::kpoint::KPointId,
+             std::shared_ptr<const basis::FEBasisDataStorage<
+               ValueTypeWaveFunctionBasis,
+               memorySpace>>>
+      efeBasisDataAtSymImage;
+    std::map<basis::kpoint::KPointId,
+             std::shared_ptr<const basis::FEBasisManager<
+               ValueTypeWaveFunctionCoeff,
+               ValueTypeWaveFunctionBasis,
+               memorySpace,
+               dim>>>
+      basisManagerAtSymImage;
+    if (spaceGroup != nullptr)
+      {
+        p.registerStart("Symmetry image basis creation");
+        auto cfeBasisDofHandlerOrbital =
+          enrichClassIntfceOrbital.begin()
+            ->second->getCFEBasisDofHandler();
+        for (const auto &keyAndImages : symImagesOfKPoint)
+          for (size_type iImage = 1; iImage < keyAndImages.second.size();
+               iImage++)
+            {
+              const basis::kpoint::KPointId kImage =
+                keyAndImages.second[iImage].kPointId;
+              if (basisManagerAtSymImage.count(kImage) == 1)
+                continue;
+              const utils::Point kImageCoord = spaceGroup->getImageKPoint(
+                kPoints.at(keyAndImages.first).coord,
+                keyAndImages.second[iImage].symOpIndex);
+
+              auto enrichClassIntfceAtImage = std::make_shared<
+                const basis::EnrichmentClassicalInterfaceSpherical<
+                  ValueTypeWaveFunctionCoeff,
+                  ValueTypeWaveFunctionBasis,
+                  memorySpace,
+                  dim>>(cfeBasisDofHandlerOrbital,
+                        atomSphericalDataContainer,
+                        atomPartitionTolerance,
+                        atomSymbolVec,
+                        atomCoordinatesVec,
+                        "orbital",
+                        comm,
+                        imageAtomGenerator,
+                        kImageCoord);
+
+              auto basisDofHandlerAtImage = std::make_shared<
+                basis::EFEBasisDofHandlerDealii<ValueTypeWaveFunctionCoeff,
+                                                ValueTypeWaveFunctionBasis,
+                                                memorySpace,
+                                                dim>>(
+                enrichClassIntfceAtImage, comm);
+
+              std::shared_ptr<basis::FEBasisDataStorage<
+                ValueTypeWaveFunctionBasis,
+                memorySpace>>
+                efeBasisDataAtImage = std::make_shared<
+                  basis::EFEBDSOnTheFlyComputeDealii<
+                    ValueTypeWaveFunctionCoeff,
+                    ValueTypeWaveFunctionBasis,
+                    memorySpace,
+                    dim>>(basisDofHandlerAtImage,
+                          quadAttrGaussSubdivided,
+                          basisAttrMap,
+                          ksdft::KSDFTDefaults<
+                            memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
+                          *linAlgOpContext,
+                          cfeBasisDataStorageAdaptiveOrbital,
+                          true,
+                          false,
+                          basisScratchWaveFn);
+              efeBasisDataAtImage->evaluateBasisData(
+                quadAttrGaussSubdivided,
+                quadRuleContainerAdaptiveOrbital,
+                basisAttrMap);
+
+              efeBasisDataAtSymImage[kImage] = efeBasisDataAtImage;
+              basisManagerAtSymImage[kImage] = std::make_shared<
+                basis::FEBasisManager<ValueTypeWaveFunctionCoeff,
+                                      ValueTypeWaveFunctionBasis,
+                                      memorySpace,
+                                      dim>>(basisDofHandlerAtImage);
+            }
+        rootCout << "Symmetry image bases built: "
+                 << basisManagerAtSymImage.size() << "\n";
+        p.registerEnd("Symmetry image basis creation");
+      }
+
+    // left empty when useGroupSymmetry is off, which makes the solver build
+    // an ordinary density matrix over the k-points as given
+    ksdft::KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                    ValueTypeWaveFunctionBasis,
+                                    memorySpace,
+                                    dim>
+      kPointSymmetrization;
+    if (spaceGroup != nullptr)
+      {
+        kPointSymmetrization.spaceGroup        = spaceGroup;
+        kPointSymmetrization.symImagesOfKPoint = symImagesOfKPoint;
+        kPointSymmetrization.febdsAtSymImage   = efeBasisDataAtSymImage;
+        kPointSymmetrization.febmAtSymImage    = basisManagerAtSymImage;
+      }
+
     std::shared_ptr<const basis::FEBasisManager
       <ValueTypeElectrostaticsCoeff, ValueTypeElectrostaticsBasis, Host,dim>>
     basisManagerTotalPot = std::make_shared
@@ -1699,11 +1857,12 @@ int main(int argc, char** argv)
                                           /**MContextForInv,*/
                                           MInvContext,
                                           true,
-                                          atomMagZFactors,
+                                          extendedAtomMagZFactors,
                                           spinMode,
                                           0,
                                           ksdft::MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
-                                          imageAtomGenerator);
+                                          imageAtomGenerator,
+                                          kPointSymmetrization);
   }
   else if (!isNumericalNuclearSolve && isDeltaRhoPoissonSolve)
   {
@@ -1760,11 +1919,12 @@ int main(int argc, char** argv)
                                           MInvContext,
                                           true,
                                           tciaparams,
-                                          atomMagZFactors,
+                                          extendedAtomMagZFactors,
                                           spinMode,
                                           0,
                                           ksdft::MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
-                                          imageAtomGenerator);
+                                          imageAtomGenerator,
+                                          kPointSymmetrization);
   }
   else
   {

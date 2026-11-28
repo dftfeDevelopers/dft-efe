@@ -37,6 +37,11 @@
 #include <ksdft/KohnShamEigenSolver.h>
 #include <ksdft/DensityCalculator.h>
 #include <ksdft/RDM1FE.h>
+#include <ksdft/RDM1SpectralKPtSymmFE.h>
+#include <basis/SpaceGroup.h>
+#include <basis/SpglibWrapper.h>
+#include <basis/CellMappingBase.h>
+#include <basis/LinearCellMappingDealii.h>
 #include <utils/ConditionalOStream.h>
 #include <ksdft/MixingScheme.h>
 #include <ksdft/RDM1Mixing.h>
@@ -49,6 +54,36 @@ namespace dftefe
 {
   namespace ksdft
   {
+    /**
+     * @brief What a k-point symmetrised run needs beyond the irreducible
+     * k-points: the group that folded them, which operation carries each
+     * k-point where, and the bases at those images. Left empty, the run is
+     * an ordinary one over the k-points as given.
+     */
+    template <typename ValueTypeWaveFunctionCoeff,
+              typename ValueTypeWaveFunctionBasis,
+              utils::MemorySpace memorySpace,
+              size_type          dim>
+    struct KPointSymmetrizationInfo
+    {
+      std::shared_ptr<const basis::SpaceGroup> spaceGroup;
+      std::map<basis::kpoint::KPointId,
+               std::vector<basis::kpoint::SymImage>>
+        symImagesOfKPoint;
+      std::map<basis::kpoint::KPointId,
+               std::shared_ptr<const basis::FEBasisDataStorage<
+                 ValueTypeWaveFunctionBasis,
+                 memorySpace>>>
+        febdsAtSymImage;
+      std::map<basis::kpoint::KPointId,
+               std::shared_ptr<
+                 const basis::FEBasisManager<ValueTypeWaveFunctionCoeff,
+                                             ValueTypeWaveFunctionBasis,
+                                             memorySpace,
+                                             dim>>>
+        febmAtSymImage;
+    };
+
     template <typename ValueTypeElectrostaticsCoeff,
               typename ValueTypeElectrostaticsBasis,
               typename ValueTypeWaveFunctionCoeff,
@@ -182,7 +217,11 @@ namespace dftefe
          * so every consumer agrees on which periodic images exist. Null for a
          * non periodic system. */
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator = nullptr);
+          imageAtomGenerator = nullptr,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization = {});
 
 
       // used if numerical poisson solve vself canellation route taken
@@ -288,7 +327,11 @@ namespace dftefe
          * so every consumer agrees on which periodic images exist. Null for a
          * non periodic system. */
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator = nullptr);
+          imageAtomGenerator = nullptr,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization = {});
 
       // used if delta rho approach is taken with phi total from 1D KS solve
       // with analytical vself energy cancellation
@@ -390,7 +433,11 @@ namespace dftefe
          * so every consumer agrees on which periodic images exist. Null for a
          * non periodic system. */
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator = nullptr);
+          imageAtomGenerator = nullptr,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization = {});
 
       //// used if analytical vself canellation route taken with PSP
       KohnShamDFT(
@@ -489,7 +536,11 @@ namespace dftefe
          * so every consumer agrees on which periodic images exist. Null for a
          * non periodic system. */
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator = nullptr);
+          imageAtomGenerator = nullptr,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization = {});
 
 
       // used if delta rho with PSP approach is taken with phi total from 1D KS
@@ -593,7 +644,11 @@ namespace dftefe
          * so every consumer agrees on which periodic images exist. Null for a
          * non periodic system. */
         std::shared_ptr<const basis::PeriodicImageAtomGenerator>
-          imageAtomGenerator = nullptr);
+          imageAtomGenerator = nullptr,
+        const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                       ValueTypeWaveFunctionBasis,
+                                       memorySpace,
+                                       dim> &kPointSymmetrization = {});
 
       ~KohnShamDFT();
 

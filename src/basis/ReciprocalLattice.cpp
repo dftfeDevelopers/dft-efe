@@ -118,7 +118,10 @@ namespace dftefe
       const std::vector<bool> &       isPeriodicFlags,
       const std::vector<bool> &       isShifted,
       const bool                      useTimeReversalSymmetry,
-      std::map<kpoint::KPointId, kpoint::KPointData> &kPoints) const
+      std::map<kpoint::KPointId, kpoint::KPointData> &kPoints,
+      const SpaceGroup *                              spaceGroup,
+      std::map<kpoint::KPointId, std::vector<kpoint::SymImage>>
+        *symImagesOfKPoint) const
     {
       utils::throwException<utils::InvalidArgument>(
         nkGrid.size() == d_dim && isPeriodicFlags.size() == d_dim &&
@@ -172,46 +175,152 @@ namespace dftefe
       for (size_type i = 0; i < nkTotal; i++)
         representative[i] = i;
 
-      if (useTimeReversalSymmetry)
+      const double tol = 1e-10;
+
+      // symImages[i] holds the pure space group folds onto i. Sized to the
+      // most it can hold and trimmed, so nothing grows while folding.
+      std::vector<std::vector<std::pair<size_type, size_type>>> symImages(
+        nkTotal);
+
+      if (spaceGroup == nullptr)
         {
-          const double tol = 1e-10;
+          if (useTimeReversalSymmetry)
+            {
+              for (size_type i = 0; i < nkTotal; i++)
+                {
+                  if (representative[i] != i)
+                    continue;
+                  for (size_type j = i + 1; j < nkTotal; j++)
+                    {
+                      if (representative[j] != j)
+                        continue;
+                      bool isNegative = true;
+                      for (size_type iDim = 0; iDim < d_dim; iDim++)
+                        {
+                          const double sum = wrapToFirstCell(
+                            fractionalCoords[i * d_dim + iDim] +
+                            fractionalCoords[j * d_dim + iDim]);
+                          if (std::abs(sum) > tol)
+                            {
+                              isNegative = false;
+                              break;
+                            }
+                        }
+                      if (isNegative)
+                        representative[j] = i;
+                    }
+                }
+            }
+        }
+      else
+        {
+          const size_type numSymOps = spaceGroup->nSymOps();
+
+          // the identity leads every list, so a consumer can enumerate all
+          // the images of a k from this alone
+          size_type identityOp      = numSymOps;
+          for (size_type a = 0; a < numSymOps && identityOp == numSymOps; a++)
+            {
+              bool isIdentity = true;
+              for (size_type i = 0; i < 3 && isIdentity; i++)
+                {
+                  if (std::abs(spaceGroup->getSymOps()[a].t[i]) > tol)
+                    isIdentity = false;
+                  for (size_type j = 0; j < 3 && isIdentity; j++)
+                    if (spaceGroup->getSymOps()[a].U[3 * i + j] !=
+                        ((i == j) ? 1 : 0))
+                      isIdentity = false;
+                }
+              if (isIdentity)
+                identityOp = a;
+            }
+          utils::throwException(
+            identityOp < numSymOps,
+            "ReciprocalLattice::generateMonkhorstPackGrid was given a space "
+            "group with no identity operation.");
+
           for (size_type i = 0; i < nkTotal; i++)
             {
               if (representative[i] != i)
                 continue;
-              for (size_type j = i + 1; j < nkTotal; j++)
+
+              symImages[i].resize(numSymOps,
+                                  std::pair<size_type, size_type>(0, 0));
+              symImages[i][0]       = std::make_pair(identityOp, i);
+              size_type numImages   = 1;
+
+              utils::Point kFractional(d_dim, 0.0);
+              for (size_type iDim = 0; iDim < d_dim; iDim++)
+                kFractional[iDim] = fractionalCoords[i * d_dim + iDim];
+
+              for (size_type a = 0; a < numSymOps; a++)
                 {
-                  if (representative[j] != j)
-                    continue;
-                  bool isNegative = true;
-                  for (size_type iDim = 0; iDim < d_dim; iDim++)
+                  const utils::Point kImage =
+                    spaceGroup->getImageKPointFractional(kFractional, a);
+
+                  for (size_type j = i + 1; j < nkTotal; j++)
                     {
-                      const double sum =
-                        wrapToFirstCell(fractionalCoords[i * d_dim + iDim] +
-                                        fractionalCoords[j * d_dim + iDim]);
-                      if (std::abs(sum) > tol)
+                      if (representative[j] != j)
+                        continue;
+                      bool isImage = true;
+                      for (size_type iDim = 0; iDim < d_dim; iDim++)
+                        if (std::abs(wrapToFirstCell(
+                              fractionalCoords[j * d_dim + iDim] -
+                              kImage[iDim])) > tol)
+                          {
+                            isImage = false;
+                            break;
+                          }
+                      if (isImage)
                         {
-                          isNegative = false;
+                          representative[j]        = i;
+                          symImages[i][numImages] = std::make_pair(a, j);
+                          numImages++;
                           break;
                         }
                     }
-                  if (isNegative)
-                    representative[j] = i;
+
+                  // Time reversal on top of the operation. Deliberately not
+                  // recorded: its contribution rides on the weight, so Loop 2
+                  // never has to build psi(-k).
+                  if (useTimeReversalSymmetry)
+                    {
+                      for (size_type j = i + 1; j < nkTotal; j++)
+                        {
+                          if (representative[j] != j)
+                            continue;
+                          bool isImage = true;
+                          for (size_type iDim = 0; iDim < d_dim; iDim++)
+                            if (std::abs(wrapToFirstCell(
+                                  fractionalCoords[j * d_dim + iDim] +
+                                  kImage[iDim])) > tol)
+                              {
+                                isImage = false;
+                                break;
+                              }
+                          if (isImage)
+                            {
+                              representative[j] = i;
+                              break;
+                            }
+                        }
+                    }
                 }
+              symImages[i].resize(numImages);
             }
         }
 
       kPoints.clear();
+      if (symImagesOfKPoint != nullptr)
+        symImagesOfKPoint->clear();
 
-      // compactIndex[i] is the KPointId the representative i was given: ids
-      // run from zero over the KEPT points, so folded-away points have none
-      std::vector<size_type> compactIndex(nkTotal, 0);
-      size_type              iKept = 0;
+      // The id is the point's index in the full grid, so a folded set is an
+      // irregular subset of the ids and a folded-away point still has the id
+      // its representative refers to it by.
       for (size_type i = 0; i < nkTotal; i++)
         {
           if (representative[i] != i)
             continue;
-          compactIndex[i] = iKept;
 
           utils::Point coord(d_dim, 0.0);
           for (size_type iDim = 0; iDim < d_dim; iDim++)
@@ -222,8 +331,18 @@ namespace dftefe
                               d_reciprocalVectors[jDim][iDim];
               coord[iDim] = kCartesian;
             }
-          kPoints.emplace((kpoint::KPointId)iKept, kpoint::KPointData{coord, 0.0});
-          iKept++;
+          kPoints.emplace((kpoint::KPointId)i, kpoint::KPointData{coord, 0.0});
+
+          if (symImagesOfKPoint != nullptr && spaceGroup != nullptr)
+            {
+              std::vector<kpoint::SymImage> images(symImages[i].size());
+              for (size_type iImage = 0; iImage < symImages[i].size();
+                   iImage++)
+                images[iImage] = kpoint::SymImage{
+                  symImages[i][iImage].first,
+                  (kpoint::KPointId)symImages[i][iImage].second};
+              symImagesOfKPoint->emplace((kpoint::KPointId)i, images);
+            }
         }
 
       // Every grid point contributes its share to whichever representative it
@@ -231,7 +350,7 @@ namespace dftefe
       // happened.
       const double weightPerGridPoint = 1.0 / (double)nkTotal;
       for (size_type i = 0; i < nkTotal; i++)
-        kPoints.at((kpoint::KPointId)compactIndex[representative[i]]).weight +=
+        kPoints.at((kpoint::KPointId)representative[i]).weight +=
           weightPerGridPoint;
     }
 

@@ -247,9 +247,14 @@ namespace dftefe
         std::vector<std::vector<size_type>> &cellEnrichIdToExtendedAtomIdOffset,
         std::vector<std::vector<size_type>> &cellEnrichIdToExtendedAtomId,
         std::shared_ptr<const PeriodicImageAtomGenerator> imageAtomGenerator,
-        const size_type                                   nMasterAtoms)
+        const size_type                                   nMasterAtoms,
+        std::vector<std::vector<global_size_type>>
+          &pristineOverlappingEnrichmentIdsInCells)
       {
         const size_type numCells = cellVerticesVector.size();
+        // the same predicate without additionalCutoff, i.e. the enrichment's
+        // own reach
+        pristineOverlappingEnrichmentIdsInCells.resize(numCells);
         overlappingEnrichmentIdsInCells.resize(numCells);
         cellEnrichIdToExtendedAtomIdOffset.resize(numCells);
         cellEnrichIdToExtendedAtomId.resize(numCells);
@@ -274,6 +279,8 @@ namespace dftefe
           }
 
         std::vector<global_size_type> enrichmentIdScratch(maxEnrichInCell, 0);
+        std::vector<global_size_type> pristineEnrichmentIdScratch(
+          maxEnrichInCell, 0);
         std::vector<size_type>        extendedAtomIdScratch(maxExtendedAtomIdsInCell, 0);
         std::vector<size_type>        extendedAtomIdOffsetScratch(maxEnrichInCell + 1, 0);
 
@@ -328,6 +335,7 @@ namespace dftefe
               }
 
             size_type numEnrichInCell = 0, numExtendedAtomIdsInCell = 0;
+            size_type numPristineEnrichInCell = 0;
             extendedAtomIdOffsetScratch[0] = 0;
 
             for (auto i : atomIds)
@@ -342,16 +350,17 @@ namespace dftefe
                 size_type count       = 0;
                 for (; qNumberIter != qNumberVector.end(); qNumberIter++)
                   {
-                    bool flag = false;
+                    bool flag         = false;
+                    bool flagPristine = true;
                     // get the sphericaldata struct for the given atom_symbol,
                     // field and qnumbers
                     auto sphericalData =
                       atomSphericalDataContainer->getSphericalData(
                         *(iter), fieldName, *(qNumberIter));
-                    double cutoff = sphericalData->getCutoff() +
-                                    sphericalData->getCutoff() /
-                                      sphericalData->getSmoothness() +
-                                    additionalCutoff;
+                    double cutoffPristine = sphericalData->getCutoff() +
+                                                sphericalData->getCutoff() /
+                                                  sphericalData->getSmoothness();
+                    double cutoff = cutoffPristine + additionalCutoff;
                     for (size_type k = 0; k < dim; k++)
                       {
                         // assert for the cell and processor bounds
@@ -405,11 +414,21 @@ namespace dftefe
                         //                                                   msg);
                         //   }
 
+                        if (flagPristine)
+                          {
+                            double cPristine = (*it)[k] - cutoffPristine;
+                            double dPristine = (*it)[k] + cutoffPristine;
+                            if ((cPristine < a && dPristine < a) ||
+                                (cPristine > b && dPristine > b))
+                              flagPristine = false;
+                          }
+
                         if (!((c < a && d < a) || (c > b && d > b)))
                           flag = true;
                         else
                           {
                             flag = false;
+                            flagPristine = false;
                             break;
                           }
                       }
@@ -422,6 +441,8 @@ namespace dftefe
                             count;
                         else
                           enrichmentId = count;
+                        if (flagPristine)
+                          pristineEnrichmentIdScratch[numPristineEnrichInCell++] = enrichmentId;
                         enrichmentIdScratch[numEnrichInCell] = enrichmentId;
                         // Master here, images below; relies on the generator
                         // excluding (0,0,0) or it would be counted twice.
@@ -441,10 +462,9 @@ namespace dftefe
                         for (auto iImage :
                              imageAtomGenerator->getImageIdsForMasterTrunc(i))
                           {
-                            const utils::Point &imagePosition =
-                              imageAtomGenerator
-                                ->getImagePositionsTrunc()[iImage];
-                            bool imageFlag = false;
+                            const utils::Point &imagePosition = imageAtomGenerator->getImagePositionsTrunc()[iImage];
+                            bool imageFlag         = false;
+                            bool imageFlagPristine = true;
                             for (size_type k = 0; k < dim; k++)
                               {
                                 double a = minCellBound[k];
@@ -452,13 +472,35 @@ namespace dftefe
                                 double c = imagePosition[k] - cutoff;
                                 double d = imagePosition[k] + cutoff;
 
+                                if (imageFlagPristine)
+                                  {
+                                    double cPristine =
+                                      imagePosition[k] - cutoffPristine;
+                                    double dPristine =
+                                      imagePosition[k] + cutoffPristine;
+                                    if ((cPristine < a && dPristine < a) ||
+                                        (cPristine > b && dPristine > b))
+                                      imageFlagPristine = false;
+                                  }
+
                                 if (!((c < a && d < a) || (c > b && d > b)))
                                   imageFlag = true;
                                 else
                                   {
                                     imageFlag = false;
+                                    imageFlagPristine = false;
                                     break;
                                   }
+                              }
+
+                            // an image may reach this cell within the
+                            // enrichment's own cutoff while the master does
+                            // not, so the pristine list is recorded here too
+                            if (imageFlagPristine && !flagPristine)
+                              {
+                                flagPristine = true;
+                                pristineEnrichmentIdScratch[numPristineEnrichInCell++] =
+                                    newAtomIds[i] != 0 ? newAtomIdToEnrichmentIdOffset[newAtomIds[i] - 1] + count : count;
                               }
 
                             if (imageFlag)
@@ -496,6 +538,13 @@ namespace dftefe
             std::copy(enrichmentIdScratch.begin(),
                       enrichmentIdScratch.begin() + numEnrichInCell,
                       overlappingEnrichmentIdsInCells[iCell].begin());
+
+            pristineOverlappingEnrichmentIdsInCells[iCell].resize(
+              numPristineEnrichInCell, 0);
+            std::copy(
+              pristineEnrichmentIdScratch.begin(),
+              pristineEnrichmentIdScratch.begin() + numPristineEnrichInCell,
+              pristineOverlappingEnrichmentIdsInCells[iCell].begin());
 
             cellEnrichIdToExtendedAtomIdOffset[iCell].resize(numEnrichInCell + 1, 0);
             std::copy(extendedAtomIdOffsetScratch.begin(),
@@ -800,7 +849,8 @@ namespace dftefe
         d_cellEnrichIdToExtendedAtomIdOffset,
         d_cellEnrichIdToExtendedAtomId,
         imageAtomGenerator,
-        d_nMasterAtoms);
+        d_nMasterAtoms,
+        d_pristineOverlappingEnrichmentIdsInCells);
 
       EnrichmentIdsPartitionInternal::getGhostEnrichmentIds<dim>(
         d_localToGlobalEnrichmentIds,
@@ -949,6 +999,13 @@ namespace dftefe
     EnrichmentIdsPartition<dim>::overlappingEnrichmentIdsInCells() const
     {
       return d_overlappingEnrichmentIdsInCells;
+    }
+
+    template <size_type dim>
+    std::vector<std::vector<global_size_type>>
+    EnrichmentIdsPartition<dim>::pristineOverlappingEnrichmentIdsInCells() const
+    {
+      return d_pristineOverlappingEnrichmentIdsInCells;
     }
 
     template <size_type dim>

@@ -28,6 +28,7 @@
 
 #include <utils/Point.h>
 #include <utils/TypeConfig.h>
+#include <basis/SpaceGroup.h>
 #include <map>
 #include <vector>
 
@@ -45,17 +46,15 @@ namespace dftefe
      * describe a k-point, and they are not interchangeable:
      *
      *   GLOBAL id     which k this is, in the grid generated here. Stable,
-     *                 and NOT necessarily contiguous -- time reversal already
-     *                 folds k and -k onto one representative, and a later
-     *                 symmetry reduction or k-point pool would hand a given
-     *                 process an arbitrary subset.
+     *                 and NOT contiguous once anything folds -- time
+     *                 reversal and the space group both leave gaps, and a
+     *                 k-point pool would hand a process a further subset.
      *   LOCAL index   where that k sits in a particular object's per-k
      *                 containers, always 0 .. nKLocal-1 and dense.
      *
-     * They coincide only in the case we happen to run today: the full grid,
-     * no reduction, every k on every rank. The moment that stops being true
-     * they diverge, and a global id used to subscript a per-k vector is
-     * out of bounds or, worse, silently the wrong k.
+     * They coincide only on an unreduced grid with every k on every rank.
+     * Any fold already breaks that, and a global id used to subscript a
+     * per-k vector is then out of bounds or, worse, silently the wrong k.
      *
      * As plain size_type both are the same type, so mixing them compiles
      * without a word and the bug surfaces as wrong numbers much later. A
@@ -77,6 +76,17 @@ namespace dftefe
     {
       utils::Point coord;  // cartesian, bohr^-1, what e^{-ik.x} consumes
       double       weight; // BZ weight; the weights of a set sum to one
+    };
+
+    /**
+     * @brief One symmetry image of a k-point: which operation produces it
+     * and which grid k it is. Kept together so an operation can never be
+     * paired with the wrong image.
+     */
+    struct SymImage
+    {
+      size_type symOpIndex; // indexes SpaceGroup::getSymOps()
+      KPointId  kPointId;   // global grid id, not a key of the IBZ kPoints
     };
 
     /**
@@ -154,16 +164,25 @@ namespace dftefe
        * The key is the point's index in this grid and is the GLOBAL id every
        * consumer refers to; the weights sum to one. Returned as a map rather
        * than parallel arrays so that a coordinate cannot be paired with the
-       * wrong weight, and so that a later reduced set (time reversal already
-       * reduces; symmetry or k-pools would too) can be an irregular subset of
+       * wrong weight, and so that a reduced set (time reversal and the space
+       * group both reduce; k-pools would too) can be an irregular subset of
        * the ids without the consumer inferring anything from position.
+       * @param[in] spaceGroup  when given, folds under the space group too,
+       * interleaved with the time reversal fold
+       * @param[out] symImagesOfKPoint  when given with @p spaceGroup, the
+       * k's each surviving k maps onto under the space group, itself first;
+       * time reversal folds are not listed
        */
       void
-      generateMonkhorstPackGrid(const std::vector<size_type> &nkGrid,
-                                const std::vector<bool> &     isPeriodicFlags,
-                                const std::vector<bool> &     isShifted,
-                                const bool useTimeReversalSymmetry,
-                                std::map<kpoint::KPointId, kpoint::KPointData> &kPoints) const;
+      generateMonkhorstPackGrid(
+        const std::vector<size_type> &                  nkGrid,
+        const std::vector<bool> &                       isPeriodicFlags,
+        const std::vector<bool> &                       isShifted,
+        const bool                                      useTimeReversalSymmetry,
+        std::map<kpoint::KPointId, kpoint::KPointData> &kPoints,
+        const SpaceGroup *                              spaceGroup = nullptr,
+        std::map<kpoint::KPointId, std::vector<kpoint::SymImage>>
+          *symImagesOfKPoint = nullptr) const;
 
     private:
       std::vector<utils::Point> d_reciprocalVectors;

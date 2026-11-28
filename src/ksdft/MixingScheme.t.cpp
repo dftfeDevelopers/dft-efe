@@ -425,7 +425,7 @@ namespace dftefe
     MixingScheme<ValueTypeMixingVariable, ValueTypeWeights>::popOldHistory(
       size_type mixingHistory)
     {
-      if (d_variableHistoryIn[mixingVariable::rho].size() >= mixingHistory)
+      if (d_variableHistoryIn[mixingVariable::rho].size() > mixingHistory)
         {
           for (const auto &[key, value] : d_variableHistoryIn)
             {
