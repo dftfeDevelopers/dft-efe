@@ -71,7 +71,8 @@ set(DFT-EFE-UTILS-SOURCES
   Profiler.cpp
   SmearChargeDensityFunction.cpp
   SmearChargePotentialFunction.cpp
-  PointChargePotentialFunction.cpp)
+  PointChargePotentialFunction.cpp
+  JsonReader.cpp)
 
 IF (ENABLE_GPU)
   IF ("${GPU_LANG}" STREQUAL "cuda")
@@ -191,4 +192,32 @@ target_link_directories(dft-efe-utils PUBLIC ${BOOST_DIR}/lib)
 include_directories(../)
 
 target_link_libraries(dft-efe-utils PUBLIC boost_regex ${DFTEFE_UTILS_MPI_LIBRARIES})
+
+#
+# simdjson, for JsonReader. PRIVATE because JsonReader.h does not name any
+# simdjson type, so nothing propagates to consumers of dft-efe-utils.
+# Prefer a pre-installed copy via SIMDJSON_DIR, as for BOOST_DIR and
+# ELPA_DIR; fall back to fetching it when that is not given.
+#
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if (DEFINED SIMDJSON_DIR AND NOT "${SIMDJSON_DIR}" STREQUAL "")
+  target_include_directories(dft-efe-utils PRIVATE ${SIMDJSON_DIR}/include)
+  find_library(SIMDJSON_LIBRARY NAMES simdjson HINTS ${SIMDJSON_DIR}/lib
+               ${SIMDJSON_DIR}/lib64 NO_DEFAULT_PATH)
+  if (NOT SIMDJSON_LIBRARY)
+    MESSAGE(FATAL_ERROR "\n*** SIMDJSON_DIR was given but no libsimdjson "
+            "was found under it ***\n\n")
+  endif()
+  target_link_libraries(dft-efe-utils PRIVATE ${SIMDJSON_LIBRARY})
+else()
+  include(FetchContent)
+  FetchContent_Declare(
+    simdjson
+    GIT_REPOSITORY https://github.com/simdjson/simdjson.git
+    GIT_TAG v4.3.0
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(simdjson)
+  target_link_libraries(dft-efe-utils PRIVATE simdjson)
+endif()
 endif()

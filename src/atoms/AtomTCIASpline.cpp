@@ -24,7 +24,8 @@
  */
 #include <utils/Exceptions.h>
 #include "AtomTCIASpline.h"
-#include "simdjson.h"
+#include <utils/JsonReader.h>
+#include <fstream>
 #include <unordered_set>
 namespace dftefe
 {
@@ -32,43 +33,6 @@ namespace dftefe
   {
     namespace
     {
-      void
-      printObject(simdjson::ondemand::object obj)
-      {
-        std::cout << "Fields in object:\n";
-        for (auto field : obj)
-          {
-            std::string_view          key = field.unescaped_key();
-            simdjson::ondemand::value val = field.value();
-
-            std::cout << "  " << key << ": ";
-
-            // Print based on type
-            auto t = val.type().value();
-            switch (t)
-              {
-                case simdjson::ondemand::json_type::string:
-                  std::cout << val.get_string().value();
-                  break;
-                case simdjson::ondemand::json_type::number:
-                  std::cout << double(val); // auto converts int/float
-                  break;
-                case simdjson::ondemand::json_type::boolean:
-                  std::cout << (bool(val) ? "true" : "false");
-                  break;
-                case simdjson::ondemand::json_type::array:
-                  std::cout << "[array]";
-                  break;
-                case simdjson::ondemand::json_type::object:
-                  std::cout << "{object}";
-                  break;
-                case simdjson::ondemand::json_type::null:
-                  std::cout << "null";
-                  break;
-              }
-            std::cout << "\n";
-          }
-      }
       double
       linf_error(const std::vector<double> &a, const std::vector<double> &b)
       {
@@ -114,46 +78,34 @@ namespace dftefe
       const std::string &               atomCombination,
       std::vector<std::vector<double>> &values)
     {
-      simdjson::ondemand::parser parser;
-      std::string                jsonfile = d_tciaparams.folderName + "/" +
-                             d_tciaparams.outFilePrefix + "." +
-                             atomCombination + ".json";
-      auto jsonRes = simdjson::padded_string::load(jsonfile);
-      if (jsonRes.error())
-        {
-          utils::throwException(
-            false,
-            "Failed to load JSON file: '" + jsonfile + "' (" +
-              simdjson::error_message(jsonRes.error()) +
-              "). It is built from folderName='" + d_tciaparams.folderName +
-              "' and outFilePrefix='" + d_tciaparams.outFilePrefix +
-              "', i.e. parameters tciaFolder and tciaOutFilePrefix.");
-        }
-      simdjson::ondemand::document doc = parser.iterate(jsonRes);
+      const std::string jsonfile = d_tciaparams.folderName + "/" +
+                                   d_tciaparams.outFilePrefix + "." +
+                                   atomCombination + ".json";
 
-      simdjson::ondemand::object fieldObj = doc[d_fieldName];
+      // checked before opening so the message can name the parameters that
+      // build the path, which is the usual cause of a miss here
+      utils::throwException(
+        std::ifstream(jsonfile).good(),
+        "Failed to load JSON file: '" + jsonfile +
+          "'. It is built from folderName='" + d_tciaparams.folderName +
+          "' and outFilePrefix='" + d_tciaparams.outFilePrefix +
+          "', i.e. parameters tciaFolder and tciaOutFilePrefix.");
+
+      const utils::JsonReader json(jsonfile);
+
       values.clear();
-      bool tciTypeFound = false;
-      for (auto &i : d_tciTypes)
+      values.resize(d_tciTypes.size());
+      for (size_type i = 0; i < d_tciTypes.size(); i++)
         {
-          std::vector<double>       valuesId(0);
-          simdjson::ondemand::array arr = fieldObj[i];
-          for (double v : arr)
-            {
-              valuesId.push_back(v);
-            }
-          if (!valuesId.empty())
-            {
-              tciTypeFound = true;
-            }
-          else
-            {
-              tciTypeFound = false;
-              break;
-            }
-          values.push_back(valuesId);
+          const std::string path = d_fieldName + "/" + d_tciTypes[i];
+          if (!json.hasKey(path))
+            return false;
+
+          values[i] = json.getDoubleArray(path);
+          if (values[i].empty())
+            return false;
         }
-      return tciTypeFound;
+      return true;
     }
 
     AtomTCIASpline::AtomTCIASpline(const std::string &            fieldName,
@@ -195,8 +147,7 @@ namespace dftefe
                                   "' not found in JSON");
         }
       // Load rgrid once (top-level "d")
-      simdjson::ondemand::parser parser;
-      std::vector<std::string>   atomComb(0);
+      std::vector<std::string> atomComb(0);
       for (int i = 0; i < uniqueAtomsymbols.size(); i++)
         {
           for (int j = 0; j < uniqueAtomsymbols.size(); j++)
@@ -222,93 +173,66 @@ namespace dftefe
 
       for (auto &comb : atomComb)
         {
-          std::string jsonfile = d_tciaparams.folderName + "/" +
-                                 d_tciaparams.outFilePrefix + "." + comb +
-                                 ".json";
-          auto jsonRes = simdjson::padded_string::load(jsonfile);
+          const std::string jsonfile = d_tciaparams.folderName + "/" +
+                                       d_tciaparams.outFilePrefix + "." + comb +
+                                       ".json";
 
-          if (jsonRes.error())
-            {
-              utils::throwException(
-                false,
-                "Failed to load JSON file: '" + jsonfile + "' (" +
-                  simdjson::error_message(jsonRes.error()) +
-                  ") from the input JSON data folder. It is built from "
-                  "folderName='" + d_tciaparams.folderName +
-                  "' and outFilePrefix='" + d_tciaparams.outFilePrefix +
-                  "', i.e. parameters tciaFolder and tciaOutFilePrefix.");
-            }
-          simdjson::ondemand::document doc = parser.iterate(jsonRes);
+          // checked before opening so the message can name the parameters
+          // that build the path
+          utils::throwException(
+            std::ifstream(jsonfile).good(),
+            "Failed to load JSON file: '" + jsonfile +
+              "' from the input JSON data folder. It is built from "
+              "folderName='" +
+              d_tciaparams.folderName + "' and outFilePrefix='" +
+              d_tciaparams.outFilePrefix +
+              "', i.e. parameters tciaFolder and tciaOutFilePrefix.");
+
+          const utils::JsonReader json(jsonfile);
 
           if (fieldName == "bSmear-phiAtom")
             {
-              std::string_view type;
-              auto             typeRes = doc["vlocInfo"]["type"].get(type);
-              if (typeRes)
-                {
-                  utils::throwException(false, "vlocInfo.type not found");
-                }
+              utils::throwException(json.hasKey("vlocInfo/type"),
+                                    "vlocInfo.type not found");
+              const std::string type = json.getString("vlocInfo/type");
+
               if (type == "psp")
                 {
-                  std::string_view z_str, tot_pspen, psp_type;
+                  const std::string paramsPath =
+                    "vlocInfo/params/" + comb + "/";
 
-                  auto p1 =
-                    doc["vlocInfo"]["params"][comb]["z_valence"].get(z_str);
-                  auto p2 =
-                    doc["vlocInfo"]["params"][comb]["total_psenergy"].get(
-                      tot_pspen);
-                  auto p3 = doc["vlocInfo"]["params"][comb]["pseudo_type"].get(
-                    psp_type);
+                  utils::throwException(json.hasKey(paramsPath + "z_valence"),
+                                        "z_valence not found");
+                  utils::throwException(json.hasKey(paramsPath +
+                                                    "total_psenergy"),
+                                        "total_psenergy not found");
+                  utils::throwException(json.hasKey(paramsPath + "pseudo_type"),
+                                        "pseudo_type not found");
 
-                  if (p1)
-                    {
-                      utils::throwException(false, "z_valence not found");
-                    }
-                  if (p2)
-                    {
-                      utils::throwException(false, "total_psenergy not found");
-                    }
-                  if (p3)
-                    {
-                      utils::throwException(false, "pseudo_type not found");
-                    }
-
-                  // convert string to int
-                  d_vLocParams[comb]["z_valence"]      = std::string(z_str);
-                  d_vLocParams[comb]["total_psenergy"] = std::string(tot_pspen);
-                  d_vLocParams[comb]["pseudo_type"]    = std::string(psp_type);
+                  d_vLocParams[comb]["z_valence"] =
+                    json.getString(paramsPath + "z_valence");
+                  d_vLocParams[comb]["total_psenergy"] =
+                    json.getString(paramsPath + "total_psenergy");
+                  d_vLocParams[comb]["pseudo_type"] =
+                    json.getString(paramsPath + "pseudo_type");
                 }
             }
 
           // Check fieldName exists
-          simdjson::ondemand::object fieldObj;
-          auto                       fieldRes = doc[fieldName].get(fieldObj);
-          if (fieldRes)
-            {
-              utils::throwException(false,
-                                    "FieldName '" + fieldName +
-                                      "' not found in JSON");
-            }
+          utils::throwException(!json.getKeys(fieldName).empty(),
+                                "FieldName '" + fieldName +
+                                  "' not found in JSON");
 
           // Check which exists inside fieldName
-          simdjson::ondemand::array whichArr;
           for (auto &i : d_tciTypes)
             {
-              auto whichRes = fieldObj[i].get(whichArr);
-              if (whichRes)
-                {
-                  utils::throwException(false,
-                                        i + "' not found under field '" +
-                                          fieldName + "'");
-                }
+              utils::throwException(json.hasKey(fieldName + "/" + i),
+                                    i + "' not found under field '" +
+                                      fieldName + "'");
             }
 
           d_dgrid.clear();
-
-          for (double v : doc["d"].get_array())
-            {
-              d_dgrid.push_back(v);
-            }
+          d_dgrid = json.getDoubleArray("d");
 
           dGridTmp = d_dgrid;
 
@@ -319,28 +243,12 @@ namespace dftefe
                 "d Grid is different for different files in the folder.");
             }
 
-          simdjson::simdjson_result<double> fieldRes1 =
-            doc["rcSmear"].get_double();
+          utils::throwException(json.hasKey("rcSmear"),
+                                "rcSmear not found in JSON file.");
+          d_rcSmear = json.getDouble("rcSmear");
 
-          if (fieldRes1.error())
-            {
-              utils::throwException(false, "rcSmear not found in JSON file.");
-            }
-          else
-            {
-              d_rcSmear = fieldRes1.value();
-            }
-
-          fieldRes1 = doc["rcZZCorr"].get_double();
-
-          if (fieldRes1.error())
-            {
-              d_rcSmearZZCorr = d_rcSmear;
-            }
-          else
-            {
-              d_rcSmearZZCorr = fieldRes1.value();
-            }
+          // optional; falls back to rcSmear
+          d_rcSmearZZCorr = json.getDouble("rcZZCorr", d_rcSmear);
         }
     }
 

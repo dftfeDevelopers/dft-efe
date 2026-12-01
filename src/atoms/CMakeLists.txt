@@ -83,18 +83,8 @@ if (NOT TARGET dft-efe-utils)
   add_subdirectory(../utils ${CMAKE_CURRENT_BINARY_DIR}/buildUtils)
 endif()
 
-include(FetchContent)
-
+# kept: directory scoped, so it does not carry over from utils
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-FetchContent_Declare(
-  simdjson
-  GIT_REPOSITORY https://github.com/simdjson/simdjson.git
-  GIT_TAG v4.3.0
-  GIT_SHALLOW TRUE
-)
-
-FetchContent_MakeAvailable(simdjson)
-
-target_link_libraries(dft-efe-atoms PUBLIC dft-efe-utils simdjson)
+target_link_libraries(dft-efe-atoms PUBLIC dft-efe-utils)
 endif()

@@ -27,6 +27,7 @@
 #define dftefeAtomSphericalDataEnrichment_h
 
 #include <utils/TypeConfig.h>
+#include <utils/JsonReader.h>
 #include <atoms/SphericalData.h>
 #include <atoms/AtomSphericalData.h>
 #include <memory>
@@ -102,7 +103,7 @@ namespace dftefe
         std::vector<std::vector<int>> &   qNumVec,
         const std::vector<double> &       radialPoints,
         const std::string &               fieldName,
-        const std::string &               fileName,
+        const utils::JsonReader &         json,
         std::vector<std::pair<int, int>> &nlPairs);
 
       void
@@ -112,7 +113,7 @@ namespace dftefe
                  const std::vector<double> &             radialPoints,
                  const std::vector<double> &             radialWeights,
                  const std::string &                     fieldName,
-                 const std::string &                     fileName,
+                 const utils::JsonReader &               json,
                  std::vector<std::pair<int, int>> &      nlPairs);
 
       std::vector<std::vector<double>> d_occupancies;

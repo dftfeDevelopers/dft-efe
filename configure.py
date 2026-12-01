@@ -70,7 +70,10 @@ cmake_dict = {'ELPA_DIR':['', 'Path to ELPA installation',
                                   '''],
               'SPGLIB_DIR':['', 'Path to spglib installation (optional; '
                                 'enables k-point symmetrization)',
-                                    '--SPGLIB_DIR=/path/to/spglib/installation']}
+                                    '--SPGLIB_DIR=/path/to/spglib/installation'],
+              'SIMDJSON_DIR':['', 'Path to simdjson installation (optional; '
+                                'fetched at configure time if not given)',
+                                    '--SIMDJSON_DIR=/path/to/simdjson/installation']}
 
 def sanityCheck(string):
     if '=' not in string:

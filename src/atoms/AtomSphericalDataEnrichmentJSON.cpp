@@ -31,7 +31,6 @@
 #include <sstream>
 #include <algorithm>
 #include <set>
-#include "simdjson.h"
 namespace dftefe
 {
   namespace atoms
@@ -170,18 +169,12 @@ namespace dftefe
       , d_fieldNames(fieldNames)
       , d_metadataNames(metadataNames)
     {
-      auto json_res = simdjson::padded_string::load(d_fileName);
-      if (json_res.error())
-        {
-          std::string err_msg = simdjson::error_message(json_res.error());
-          utils::throwException(false, "Error loading JSON: " + err_msg);
-        }
-      simdjson::padded_string json = std::move(json_res).value();
+      // the whole document is read once here and indexed from memory
+      // afterwards, so neither this constructor nor anything it calls parses
+      // the file again
+      const utils::JsonReader json(d_fileName);
 
-      simdjson::dom::parser  parser;
-      simdjson::dom::element doc = parser.parse(json);
-
-      double nspin = doc["nspin"].get_double();
+      const double nspin = json.getDouble("nspin");
 
       utils::throwException(
         nspin == 1,
@@ -193,53 +186,27 @@ namespace dftefe
           d_metadataNames.push_back("Z");
         }
 
-      std::string_view type;
       //
       // storing meta data
       //
       for (size_type iMeta = 0; iMeta < d_metadataNames.size(); ++iMeta)
         {
           const std::string &metadataName = d_metadataNames[iMeta];
-          simdjson::simdjson_result<simdjson::dom::element> typeRes;
 
+          std::string path;
           if (metadataName == "symbol" || metadataName == "Z")
-            typeRes = doc["vext"][metadataName];
+            path = "vext/" + metadataName;
           else if (metadataName != "NR")
-            typeRes = doc[metadataName];
+            path = metadataName;
           else
             continue;
 
-          // Check the error code:
-          if (typeRes.error())
-            {
-              utils::throwException(false,
-                                    metadataName +
-                                      " metadataName type not found for " +
-                                      fileName + ".");
-            }
+          utils::throwException(json.hasKey(path),
+                                metadataName +
+                                  " metadataName type not found for " +
+                                  fileName + ".");
 
-          simdjson::dom::element elem = typeRes.value();
-
-          std::string value;
-          switch (elem.type())
-            {
-              case simdjson::dom::element_type::INT64:
-                value = std::to_string(int64_t(elem));
-                break;
-              case simdjson::dom::element_type::UINT64:
-                value = std::to_string(uint64_t(elem));
-                break;
-              case simdjson::dom::element_type::DOUBLE:
-                value = std::to_string(double(elem));
-                break;
-              case simdjson::dom::element_type::STRING:
-                value = std::string(std::string_view(elem));
-                break;
-              default:
-                value = "";
-                break;
-            }
-          d_metadata[metadataName] = value;
+          d_metadata[metadataName] = json.getScalarAsString(path);
         }
 
       if (std::find(fieldNames.begin(), fieldNames.end(), "vtotal") !=
@@ -296,45 +263,47 @@ namespace dftefe
                 false,
                 "PSP/AE not found in additionalParams. Required for orbital field");
             }
-          simdjson::simdjson_result<simdjson::dom::element> typeRes;
-          typeRes = doc["eigVals"];
-          // Check the error code:
-          if (typeRes.error())
-            {
-              utils::throwException(false, "eigVals type not found.");
-            }
-          simdjson::dom::array rows = typeRes.at(0); // the inner 2D array
+          // eigVals and occupancies are [nspin][nL][nN]; only the first spin
+          // channel is taken, as before, so element [0][l][n] of the flat
+          // array lies at l * shape[2] + n
+          utils::throwException(json.hasKey("eigVals"),
+                                "eigVals type not found.");
+          const std::vector<double> &eigValsFlat =
+            json.getDoubleArray("eigVals");
+          const std::vector<size_type> &eigValsShape =
+            json.getArrayShape("eigVals");
+          utils::throwException(eigValsShape.size() == 3,
+                                "eigVals in the JSON file must be nested "
+                                "three deep as [nspin][nL][nN].");
 
-          for (simdjson::dom::element row : rows)
+          d_eigenValues.resize(eigValsShape[1]);
+          for (size_type l = 0; l < eigValsShape[1]; l++)
             {
-              std::vector<double> values;
-              for (simdjson::dom::element val : row.get_array())
-                {
-                  values.push_back(double(val));
-                }
-              d_eigenValues.push_back(std::move(values));
+              d_eigenValues[l].resize(eigValsShape[2]);
+              for (size_type n = 0; n < eigValsShape[2]; n++)
+                d_eigenValues[l][n] = eigValsFlat[l * eigValsShape[2] + n];
             }
 
           utils::throwException(!d_eigenValues.empty(),
                                 "Not found eigVals in JSON file.");
 
-          typeRes = doc["occupancies"];
-          // Check the error code:
-          if (typeRes.error())
-            {
-              utils::throwException(false, "occupancies type not found.");
-            }
+          utils::throwException(json.hasKey("occupancies"),
+                                "occupancies type not found.");
+          const std::vector<double> &occupanciesFlat =
+            json.getDoubleArray("occupancies");
+          const std::vector<size_type> &occupanciesShape =
+            json.getArrayShape("occupancies");
+          utils::throwException(occupanciesShape.size() == 3,
+                                "occupancies in the JSON file must be nested "
+                                "three deep as [nspin][nL][nN].");
 
-          rows = doc["occupancies"].at(0); // the inner 2D array
-
-          for (simdjson::dom::element row : rows)
+          d_occupancies.resize(occupanciesShape[1]);
+          for (size_type l = 0; l < occupanciesShape[1]; l++)
             {
-              std::vector<double> values;
-              for (simdjson::dom::element val : row.get_array())
-                {
-                  values.push_back(double(val));
-                }
-              d_occupancies.push_back(std::move(values));
+              d_occupancies[l].resize(occupanciesShape[2]);
+              for (size_type n = 0; n < occupanciesShape[2]; n++)
+                d_occupancies[l][n] =
+                  occupanciesFlat[l * occupanciesShape[2] + n];
             }
           utils::throwException(!d_occupancies.empty(),
                                 "Not found occupancies in JSON file.");
@@ -344,28 +313,25 @@ namespace dftefe
       // SphericalDataNumerical for now , hence radial grid
       // hard-coded------------------------
 
-      std::vector<double> radialPoints(0);
-      for (double v : doc["rQPts"])
-        {
-          radialPoints.push_back(v);
-        }
+      utils::throwException(json.hasKey("rQPts"),
+                            "Not found rQpts grid in JSON file.");
+      const std::vector<double> &radialPoints = json.getDoubleArray("rQPts");
       if (radialPoints.empty())
         {
           utils::throwException(false, "Not found rQpts grid in JSON file.");
         }
 
-      std::vector<double> radialWeights(0);
-      for (double v : doc["rWts"])
-        {
-          radialWeights.push_back(v);
-        }
+      utils::throwException(
+        json.hasKey("rWts"),
+        "Not found rWts radial quadrature weights in JSON file.");
+      const std::vector<double> &radialWeights = json.getDoubleArray("rWts");
       if (radialWeights.size() != radialPoints.size())
         {
           utils::throwException(
             false, "Not found rWts radial quadrature weights in JSON file.");
         }
 
-      d_metadata["NR"] = radialPoints.size();
+      d_metadata["NR"] = std::to_string(radialPoints.size());
 
       //
       // store field spherical data
@@ -445,19 +411,15 @@ namespace dftefe
           std::vector<std::vector<double>>       radialValuesVec;
           std::vector<std::vector<int>>          qNumVec;
           std::vector<std::pair<double, double>> cutOffInfoVec;
-          getSphericalDataFromJSON(radialValuesVec,
-                                   qNumVec,
-                                   radialPoints,
-                                   fieldName,
-                                   fileName,
-                                   nlPairs);
+          getSphericalDataFromJSON(
+            radialValuesVec, qNumVec, radialPoints, fieldName, json, nlPairs);
           getCutoffs(cutOffInfoVec,
                      radialValuesVec,
                      qNumVec,
                      radialPoints,
                      radialWeights,
                      fieldName,
-                     fileName,
+                     json,
                      nlPairs);
           createSplineFromSphericalData(sphericalDataVec,
                                         radialPoints,
@@ -479,53 +441,79 @@ namespace dftefe
       std::vector<std::vector<int>> &   qNumVec,
       const std::vector<double> &       radialPoints,
       const std::string &               fieldName,
-      const std::string &               fileName,
+      const utils::JsonReader &         json,
       std::vector<std::pair<int, int>> &nlPairs)
     {
       radialValuesVec.clear();
-      auto        json_res = simdjson::padded_string::load(fileName);
-      std::string err_msg  = simdjson::error_message(json_res.error());
-      if (json_res.error())
+
+      const size_type numRadialPoints = radialPoints.size();
+
+      //
+      // The field array is read once here and indexed arithmetically below.
+      // Fetching one element at a time from the document instead costs a
+      // walk per element, which is quadratic in the radial grid size.
+      //
+      utils::throwException(fieldName == "orbital" || fieldName == "vhartree" ||
+                              fieldName == "vtotal" || fieldName == "density",
+                            "Incorrect fieldname given.");
+
+      std::string fieldKey;
+      if (fieldName == "orbital")
+        fieldKey = "eigVecsQuad";
+      else if (fieldName == "vhartree" || fieldName == "vtotal")
+        fieldKey = "vhartreeQuad";
+      else
+        fieldKey = "rhoQuad";
+
+      const std::vector<double> &   fieldValues = json.getDoubleArray(fieldKey);
+      const std::vector<size_type> &fieldShape  = json.getArrayShape(fieldKey);
+
+      utils::throwException(fieldShape[0] >= numRadialPoints ||
+                              fieldName == "density",
+                            "The " + fieldKey +
+                              " array in the JSON file is shorter than the "
+                              "radial grid.");
+
+      // eigVecsQuad is [NR][nspin][nL][nN], so [i][0][l][n] lies at
+      // ((i * nspin) * nL + l) * nN + n; the first spin channel is taken, as
+      // before
+      size_type numSpin = 1, numL = 1, numN = 1;
+      if (fieldName == "orbital")
         {
-          utils::throwException(false, "Error loading JSON: " + err_msg);
+          utils::throwException(fieldShape.size() == 4,
+                                "eigVecsQuad in the JSON file must be nested "
+                                "four deep as [NR][nspin][nL][nN].");
+          numSpin = fieldShape[1];
+          numL    = fieldShape[2];
+          numN    = fieldShape[3];
         }
-      simdjson::padded_string json = std::move(json_res).value();
 
-      simdjson::dom::parser  parser;
-      simdjson::dom::element doc = parser.parse(json);
+      // one entry per (n, l) pair per m, sized before filling
+      size_type numFunctions = 0;
+      for (size_type j = 0; j < nlPairs.size(); j++)
+        numFunctions += 2 * (size_type)nlPairs[j].second + 1;
+      radialValuesVec.resize(numFunctions);
+      qNumVec.resize(numFunctions);
 
+      size_type iFunction = 0;
       for (int j = 0; j < nlPairs.size(); j++)
         {
           for (int m = -nlPairs[j].second; m <= nlPairs[j].second; m++)
             {
-              std::vector<double> radialValues(0);
+              std::vector<double> radialValues(numRadialPoints);
               std::vector<int>    qNumbers(0);
-              for (int i = 0; i < radialPoints.size(); i++)
+              for (size_type i = 0; i < numRadialPoints; i++)
                 {
                   if (fieldName == "orbital")
-                    {
-                      simdjson::dom::array arr =
-                        doc["eigVecsQuad"].at(i).get_array();
-                      radialValues.push_back(double(arr.at(0)
-                                                      .get_array()
-                                                      .at(nlPairs[j].second)
-                                                      .get_array()
-                                                      .at(nlPairs[j].first)));
-                    }
-                  else if (fieldName == "vhartree" || fieldName == "vtotal")
-                    {
-                      radialValues.push_back(double(doc["vhartreeQuad"].at(i)));
-                    }
-                  else if (fieldName == "density")
-                    {
-                      radialValues.push_back(
-                        double(doc["rhoQuad"].at(0).get_array().at(i)));
-                    }
+                    radialValues[i] =
+                      fieldValues[((i * numSpin) * numL +
+                                   (size_type)nlPairs[j].second) *
+                                    numN +
+                                  (size_type)nlPairs[j].first];
                   else
-                    {
-                      utils::throwException(false,
-                                            "Incorrect fieldname given.");
-                    }
+                    // vhartreeQuad is [NR]; rhoQuad is [nspin][NR] and the
+                    // first channel is taken, so both index as [i]
+                    radialValues[i] = fieldValues[i];
                 }
               if (fieldName == "vtotal")
                 {
@@ -543,8 +531,9 @@ namespace dftefe
                     }
                 }
               qNumbers = {nlPairs[j].first, nlPairs[j].second, m};
-              radialValuesVec.push_back(radialValues);
-              qNumVec.push_back(qNumbers);
+              radialValuesVec[iFunction] = radialValues;
+              qNumVec[iFunction]         = qNumbers;
+              iFunction++;
             }
         }
     }
@@ -557,7 +546,7 @@ namespace dftefe
       const std::vector<double> &             radialPoints,
       const std::vector<double> &             radialWeights,
       const std::string &                     fieldName,
-      const std::string &                     fileName,
+      const utils::JsonReader &               json,
       std::vector<std::pair<int, int>> &      nlPairs)
     {
       cutOffInfoVec.clear();
@@ -630,61 +619,38 @@ namespace dftefe
         }
       if (fieldName == "orbital")
         {
-          bool        useHeurestics = false;
-          auto        json_res      = simdjson::padded_string::load(fileName);
-          std::string err_msg       = simdjson::error_message(json_res.error());
-          if (json_res.error())
-            {
-              utils::throwException(false, "Error loading JSON: " + err_msg);
-            }
-          simdjson::padded_string json = std::move(json_res).value();
+          // both are optional; without them the heuristics below are used
+          const bool useHeurestics =
+            !json.hasKey("eigVecsCutoff") || !json.hasKey("eigVecsSmoothness");
 
-          simdjson::dom::parser  parser;
-          simdjson::dom::element doc = parser.parse(json);
-
-          simdjson::simdjson_result<simdjson::dom::element> typeRes;
-          typeRes = doc["eigVecsCutoff"];
-          // Check the error code:
-          if (typeRes.error())
-            {
-              useHeurestics = true;
-            }
           if (!useHeurestics)
             {
-              std::vector<std::vector<double>> eigVecCutoff;
-              std::vector<std::vector<double>> eigVecSmoothness;
-              simdjson::dom::array rows = typeRes.at(0); // the inner 2D array
+              // [nspin][nL][nN], first spin channel, so [0][l][n] lies at
+              // l * shape[2] + n
+              const std::vector<double> &cutoffFlat =
+                json.getDoubleArray("eigVecsCutoff");
+              const std::vector<size_type> &cutoffShape =
+                json.getArrayShape("eigVecsCutoff");
+              const std::vector<double> &smoothnessFlat =
+                json.getDoubleArray("eigVecsSmoothness");
+              const std::vector<size_type> &smoothnessShape =
+                json.getArrayShape("eigVecsSmoothness");
 
-              for (simdjson::dom::element row : rows)
-                {
-                  std::vector<double> values;
-                  for (simdjson::dom::element val : row.get_array())
-                    {
-                      values.push_back(double(val));
-                    }
-                  eigVecCutoff.push_back(std::move(values));
-                }
-
-              typeRes = doc["eigVecsSmoothness"];
-              rows    = typeRes.at(0); // the inner 2D array
-
-              for (simdjson::dom::element row : rows)
-                {
-                  std::vector<double> values;
-                  for (simdjson::dom::element val : row.get_array())
-                    {
-                      values.push_back(double(val));
-                    }
-                  eigVecSmoothness.push_back(std::move(values));
-                }
+              utils::throwException(
+                cutoffShape.size() == 3 && smoothnessShape.size() == 3,
+                "eigVecsCutoff and eigVecsSmoothness in the JSON file must "
+                "be nested three deep as [nspin][nL][nN].");
 
               // use from file
               for (int i = 0; i < qNumVec.size(); i++)
                 {
                   cutOffInfoVec[i].first =
-                    eigVecCutoff[qNumVec[i][1]][qNumVec[i][0]];
+                    cutoffFlat[(size_type)qNumVec[i][1] * cutoffShape[2] +
+                               (size_type)qNumVec[i][0]];
                   cutOffInfoVec[i].second =
-                    eigVecSmoothness[qNumVec[i][1]][qNumVec[i][0]];
+                    smoothnessFlat[(size_type)qNumVec[i][1] *
+                                     smoothnessShape[2] +
+                                   (size_type)qNumVec[i][0]];
                 }
             }
           else
