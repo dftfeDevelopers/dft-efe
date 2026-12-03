@@ -66,7 +66,7 @@ salloc job:
 salloc --nodes=2 --ntasks=8 --ntasks-per-node=4 --cpus-per-task=32 --gpus-per-node=4 --gpus-per-task=1 --constraint=gpu --qos=interactive --time=00:20:00 --account=m2360_g
 
 To Analyse:
-python install.py --n=8 --build_dir=/global/homes/a/avirup/dft-efe-new/dft-efe/analysis/classicalEnrichmentComparison/PSPnonlocal/KSDFTOrthoEFEUniformQuad/build  --src_dir=/global/homes/a/avirup/dft-efe-new/dft-efe/analysis/classicalEnrichmentComparison/PSPnonlocal/KSDFTOrthoEFEUniformQuad/
+python install.py --n=8 --build_dir=/global/homes/a/avirup/dft-efe-new/dft-efe/analysis/classicalEnrichmentComparison/Pseudopotential/KSDFTOrthoEFEUniformQuad/build  --src_dir=/global/homes/a/avirup/dft-efe-new/dft-efe/analysis/classicalEnrichmentComparison/Pseudopotential/KSDFTOrthoEFEUniformQuad/
 
 
 For frontier:
