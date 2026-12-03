@@ -318,7 +318,8 @@ namespace dftefe
         d_cfeEigenSolveDofHandler;
 
       // which storages each dof handler carries, and which of them keep a
-      // gradient. Fixed by the parameters, so reinit reuses them.
+      // gradient, raised so that every storage on one container agrees.
+      // Fixed by the parameters, so reinit reuses them.
       std::vector<std::string> d_electrostaticsStorageNames;
       std::vector<bool>        d_electrostaticsStorageGradient;
       std::vector<std::string> d_eigenSolveStorageNames;
@@ -407,6 +408,10 @@ namespace dftefe
       std::map<kpoint::KPointId, kpoint::KPointData> d_kPoints;
       std::map<kpoint::KPointId, std::vector<kpoint::SymImage>>
         d_symImagesOfKPoint;
+
+      // the configuration this object was built on, which reinit compares
+      // against to tell a displaced system from the reference one
+      std::vector<utils::Point> d_referenceAtomCoordinates;
 
       std::map<kpoint::KPointId,
                std::shared_ptr<const EnrichmentClassicalInterfaceSpherical<

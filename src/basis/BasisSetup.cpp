@@ -157,6 +157,7 @@ namespace dftefe
       , d_spaceGroup(nullptr)
       , d_kPoints()
       , d_symImagesOfKPoint()
+      , d_referenceAtomCoordinates()
       , d_eciEigenSolve()
       , d_eciElectrostatics(nullptr)
       , d_MContext()
@@ -504,8 +505,7 @@ namespace dftefe
                 baseRule = std::make_shared<quadrature::QuadratureRuleGLL>(
                   dim, params.baseOrder1D);
               else
-                baseRule =
-                  std::make_shared<quadrature::QuadratureRuleGaussIterated>(
+                baseRule = std::make_shared<quadrature::QuadratureRuleGaussIterated>(
                     dim, params.baseOrder1D, params.copies);
 
               ParentToChildCellsManagerDealii<dim> parentToChildCellsManager;
@@ -602,6 +602,8 @@ namespace dftefe
         }
 
 
+      d_referenceAtomCoordinates = atomicSystem.getAtomCoordinates();
+
       if (kPointParams.useGroupSymmetry)
         {
           utils::throwException(
@@ -622,15 +624,14 @@ namespace dftefe
                    << d_spaceGroup->nSymOps() << "\n";
         }
 
-      ReciprocalLattice(domainVectors)
-        .generateMonkhorstPackGrid(kPointParams.samplingPoints,
+      ReciprocalLattice(domainVectors).generateMonkhorstPackGrid(
+                                   kPointParams.samplingPoints,
                                    isPeriodicFlags,
                                    kPointParams.samplingShift,
                                    kPointParams.useTimeReversalSymmetry,
                                    d_kPoints,
                                    d_spaceGroup.get(),
-                                   d_spaceGroup == nullptr ?
-                                     nullptr :
+                                   d_spaceGroup == nullptr ? nullptr :
                                      &d_symImagesOfKPoint);
 
       // a non-periodic direction has k = 0 only, whatever was asked for
@@ -773,6 +774,24 @@ namespace dftefe
             }
         }
 
+      // The storages on one container are one object, so if any name on it
+      // differentiates the basis they all keep the gradient. The values are
+      // the same array either way, and the order of the names decides none
+      // of this.
+      for (size_type i = 0; i < d_electrostaticsStorageNames.size(); i++)
+        for (size_type j = 0; j < d_electrostaticsStorageNames.size(); j++)
+          if (d_electrostaticsStorageGradient[j] &&
+              d_quadratureRuleContainers.at(d_electrostaticsStorageNames[j]) ==
+                d_quadratureRuleContainers.at(d_electrostaticsStorageNames[i]))
+            d_electrostaticsStorageGradient[i] = true;
+
+      for (size_type i = 0; i < d_eigenSolveStorageNames.size(); i++)
+        for (size_type j = 0; j < d_eigenSolveStorageNames.size(); j++)
+          if (d_eigenSolveStorageGradient[j] &&
+              d_quadratureRuleContainers.at(d_eigenSolveStorageNames[j]) ==
+                d_quadratureRuleContainers.at(d_eigenSolveStorageNames[i]))
+            d_eigenSolveStorageGradient[i] = true;
+
       // Two storages on one container that keep the same quantities are
       // one object under both names. Evaluating it twice would hold the
       // same values twice, and an adaptive container forbids it outright.
@@ -786,7 +805,10 @@ namespace dftefe
                   d_electrostaticsStorageGradient[i] &&
                 d_quadratureRuleContainers.at(
                   d_electrostaticsStorageNames[j]) ==
-                  d_quadratureRuleContainers.at(name))
+                  d_quadratureRuleContainers.at(name) &&
+                d_cfeElectrostaticsDataStorages
+                    .at(d_electrostaticsStorageNames[j])
+                    ->getBasisDofHandler() == d_cfeElectrostaticsDofHandler)
               {
                 sharedWith = d_electrostaticsStorageNames[j];
                 break;
@@ -864,7 +886,9 @@ namespace dftefe
             if (d_eigenSolveStorageGradient[j] ==
                   d_eigenSolveStorageGradient[i] &&
                 d_quadratureRuleContainers.at(d_eigenSolveStorageNames[j]) ==
-                  d_quadratureRuleContainers.at(name))
+                  d_quadratureRuleContainers.at(name) &&
+                d_cfeEigenSolveDataStorages.at(d_eigenSolveStorageNames[j])
+                    ->getBasisDofHandler() == d_cfeEigenSolveDofHandler)
               {
                 sharedWith = d_eigenSolveStorageNames[j];
                 break;
@@ -1116,6 +1140,31 @@ namespace dftefe
       utils::ConditionalOStream rootCout(std::cout);
       rootCout.setCondition(rank == 0);
 
+      bool isDisplacedFromReference =
+        atomicSystem.getAtomCoordinates().size() !=
+        d_referenceAtomCoordinates.size();
+      for (size_type i = 0;
+           !isDisplacedFromReference && i < d_referenceAtomCoordinates.size();
+           i++)
+        for (size_type j = 0; j < dim; j++)
+          if (std::abs(atomicSystem.getAtomCoordinates()[i][j] -
+                       d_referenceAtomCoordinates[i][j]) > 1e-12)
+            {
+              isDisplacedFromReference = true;
+              break;
+            }
+
+      // the space group and the irreducible k-points were derived from the
+      // reference configuration; displacing an atom breaks them, so reusing
+      // them would symmetrize with operations that no longer apply
+      utils::throwException(
+        !(isDisplacedFromReference && d_spaceGroup != nullptr),
+        "BasisSetup::reinit was given coordinates other than the ones "
+        "\"KPointInfo/useGroupSymmetry\" built the space group from. A "
+        "displaced configuration has a different symmetry, so the reduced "
+        "k-points and the symmetry images do not apply to it. Turn "
+        "useGroupSymmetry off for a run that moves atoms.");
+
       d_imageAtomGenerator = nullptr;
 
       if (atomicSystem.isAnyDirectionPeriodic())
@@ -1310,7 +1359,10 @@ namespace dftefe
                   d_electrostaticsStorageGradient[i] &&
                 d_quadratureRuleContainers.at(
                   d_electrostaticsStorageNames[j]) ==
-                  d_quadratureRuleContainers.at(name))
+                  d_quadratureRuleContainers.at(name) &&
+                d_electrostaticsDataStorages
+                    .at(d_electrostaticsStorageNames[j])
+                    ->getBasisDofHandler() == d_electrostaticsDofHandler)
               {
                 sharedWith = d_electrostaticsStorageNames[j];
                 break;
@@ -1402,14 +1454,29 @@ namespace dftefe
 
           std::string sharedWith;
           for (size_type j = 0; j < i; j++)
-            if (d_eigenSolveStorageGradient[j] ==
-                  d_eigenSolveStorageGradient[i] &&
-                d_quadratureRuleContainers.at(d_eigenSolveStorageNames[j]) ==
-                  d_quadratureRuleContainers.at(name))
-              {
-                sharedWith = d_eigenSolveStorageNames[j];
-                break;
-              }
+            {
+              if (d_eigenSolveStorageGradient[j] !=
+                    d_eigenSolveStorageGradient[i] ||
+                  d_quadratureRuleContainers.at(d_eigenSolveStorageNames[j]) !=
+                    d_quadratureRuleContainers.at(name))
+                continue;
+
+              // one object per k point on this side, so every one of them
+              // has to sit on the handler this name would be built on
+              bool isOnSameDofHandlers = true;
+              for (const auto &kPoint : d_kPoints)
+                if (d_eigenSolveDataStorages.at(d_eigenSolveStorageNames[j])
+                      .at(kPoint.first)
+                      ->getBasisDofHandler() !=
+                    d_eigenSolveDofHandler.at(kPoint.first))
+                  isOnSameDofHandlers = false;
+
+              if (isOnSameDofHandlers)
+                {
+                  sharedWith = d_eigenSolveStorageNames[j];
+                  break;
+                }
+            }
 
           if (!sharedWith.empty())
             {

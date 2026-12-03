@@ -49,6 +49,87 @@ namespace dftefe
       }
     } // end of anonymous namespace
 
+    SolverMode
+    readSolverMode(const utils::JsonReader &json)
+    {
+      const std::string name = json.getString("Mode/solverMode", "GS");
+
+      if (name == "GS")
+        return SolverMode::GS;
+      if (name == "FDForceCheck")
+        return SolverMode::FDForceCheck;
+
+      utils::throwException(false,
+                            "Unknown \"Mode/solverMode\" \"" + name +
+                              "\". Expected one of GS, FDForceCheck.");
+      return SolverMode::GS;
+    }
+
+    void
+    readFDForceParameters(const utils::JsonReader &json,
+                          FDForceParameters &      paramsOut)
+    {
+      const std::vector<double> &atomIds =
+        json.getDoubleArray("FDCheck/atomIds");
+      const std::vector<double> &dims = json.getDoubleArray("FDCheck/dims");
+
+      utils::throwException(!atomIds.empty() && !dims.empty(),
+                            "\"FDCheck/atomIds\" and \"FDCheck/dims\" must "
+                            "each name at least one entry, since together "
+                            "they choose the force components to evaluate.");
+
+      paramsOut.atomIds.resize(atomIds.size());
+      for (size_type i = 0; i < atomIds.size(); i++)
+        {
+          utils::throwException(atomIds[i] >= 0.0,
+                                "\"FDCheck/atomIds\" entries must not be "
+                                "negative.");
+          paramsOut.atomIds[i] = (size_type)atomIds[i];
+        }
+
+      paramsOut.dims.resize(dims.size());
+      for (size_type i = 0; i < dims.size(); i++)
+        {
+          utils::throwException(dims[i] >= 0.0 && dims[i] < 3.0,
+                                "\"FDCheck/dims\" entries must be 0, 1 or 2.");
+          paramsOut.dims[i] = (size_type)dims[i];
+        }
+
+      paramsOut.gridSize = json.getDouble("FDCheck/gridSize");
+      utils::throwException(paramsOut.gridSize > 0.0,
+                            "\"FDCheck/gridSize\" must be positive: it is "
+                            "the displacement the energies are differenced "
+                            "over.");
+
+      paramsOut.stencil = json.getInt("FDCheck/stencil", 5);
+      utils::throwException(paramsOut.stencil == 3 || paramsOut.stencil == 5 ||
+                              paramsOut.stencil == 7,
+                            "\"FDCheck/stencil\" must be 3, 5 or 7.");
+
+      // the space group is derived from the reference positions, so a
+      // displaced configuration is not described by it
+      utils::throwException(
+        !json.getBool("KPointInfo/useGroupSymmetry", false),
+        "\"Mode/solverMode\" FDForceCheck displaces an atom, which breaks "
+        "the symmetry \"KPointInfo/useGroupSymmetry\" reduced the k-points "
+        "by. Turn useGroupSymmetry off for a finite difference check.");
+    }
+
+    void
+    readOutputParameters(const utils::JsonReader &json,
+                         OutputParameters &       paramsOut)
+    {
+      paramsOut.computeForces = json.getBool("Output/computeForces", false);
+      paramsOut.computeStress = json.getBool("Output/computeStress", false);
+
+      utils::throwException(!paramsOut.computeForces,
+                            "\"Output/computeForces\" is not implemented. "
+                            "Use \"Mode/solverMode\" FDForceCheck for a "
+                            "finite difference force.");
+      utils::throwException(!paramsOut.computeStress,
+                            "\"Output/computeStress\" is not implemented.");
+    }
+
     void
     readSCFParameters(const utils::JsonReader &json, SCFParameters &paramsOut)
     {

@@ -27,11 +27,47 @@
 #include <utils/JsonReader.h>
 #include <linearAlgebra/LinearAlgebraTypes.h>
 #include <string>
+#include <vector>
 
 namespace dftefe
 {
   namespace ksdft
   {
+    /**
+     * @brief How many geometries the run solves and what it does with the
+     * energies. Every mode runs ground state solves; GS runs one, matching
+     * the dftfe SOLVER MODE naming.
+     */
+    enum class SolverMode
+    {
+      GS,
+      FDForceCheck
+    };
+
+    /**
+     * @brief The components a finite difference check evaluates, and the
+     * stencil it differences them with. One component per (atomId, dim)
+     * pair, each costing stencil - 1 ground state solves.
+     */
+    struct FDForceParameters
+    {
+      std::vector<size_type> atomIds;
+      std::vector<size_type> dims;
+      double                 gridSize;
+      size_type              stencil;
+    };
+
+    /**
+     * @brief What one ground state solve reports beyond the energy. Apart
+     * from SolverMode: a finite difference check may ask for analytic
+     * forces alongside it, or for none.
+     */
+    struct OutputParameters
+    {
+      bool computeForces;
+      bool computeStress;
+    };
+
     /**
      * @brief The self-consistency loop: when to stop, and how to mix.
      */
@@ -75,6 +111,29 @@ namespace dftefe
     {
       std::string functional;
     };
+
+    /**
+     * @brief Read "Mode/solverMode". Absent means GS, so a file written
+     * before the other modes existed still runs as a single point.
+     */
+    SolverMode
+    readSolverMode(const utils::JsonReader &json);
+
+    /**
+     * @brief Fill @p paramsOut from the "FDCheck" group of @p json. The
+     * atom and direction lists are required: defaulting them to every
+     * component would launch 3N(stencil - 1) solves unasked.
+     */
+    void
+    readFDForceParameters(const utils::JsonReader &json,
+                          FDForceParameters &      paramsOut);
+
+    /**
+     * @brief Fill @p paramsOut from the "Output" group of @p json.
+     */
+    void
+    readOutputParameters(const utils::JsonReader &json,
+                         OutputParameters &       paramsOut);
 
     /**
      * @brief Fill @p paramsOut from the "SCF" group of @p json. Throws

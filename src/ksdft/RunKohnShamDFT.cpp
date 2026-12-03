@@ -105,6 +105,15 @@ namespace dftefe
       XCParameters xcParams;
       readXCParameters(json, xcParams);
 
+      const SolverMode solverMode = readSolverMode(json);
+
+      OutputParameters outputParams;
+      readOutputParameters(json, outputParams);
+
+      FDForceParameters fdParams;
+      if (solverMode == SolverMode::FDForceCheck)
+        readFDForceParameters(json, fdParams);
+
       json.throwOnUnusedKeys();
       profiler.registerEnd("Reading the parameter file");
 
@@ -129,6 +138,30 @@ namespace dftefe
       rootCout << "  memorySpace: "
                << (memorySpace == utils::MemorySpace::HOST ? "host" : "device")
                << "\n";
+      rootCout << "  solverMode: "
+               << (solverMode == SolverMode::GS ? "GS" : "FDForceCheck")
+               << "\n";
+
+      rootCout << "[Output]\n";
+      rootCout << "  computeForces: "
+               << (outputParams.computeForces ? "true" : "false") << "\n";
+      rootCout << "  computeStress: "
+               << (outputParams.computeStress ? "true" : "false") << "\n";
+
+      if (solverMode == SolverMode::FDForceCheck)
+        {
+          rootCout << "[FDCheck]\n";
+          rootCout << "  atomIds:";
+          for (size_type i = 0; i < fdParams.atomIds.size(); i++)
+            rootCout << " " << fdParams.atomIds[i];
+          rootCout << "\n";
+          rootCout << "  dims:";
+          for (size_type i = 0; i < fdParams.dims.size(); i++)
+            rootCout << " " << fdParams.dims[i];
+          rootCout << "\n";
+          rootCout << "  gridSize: " << fdParams.gridSize << "\n";
+          rootCout << "  stencil: " << fdParams.stencil << "\n";
+        }
 
       rootCout << "[Geometry]\n";
       for (size_type i = 0; i < atomicSystemParams.domainVectors.size(); i++)
@@ -404,35 +437,158 @@ namespace dftefe
                    linAlgOpContext,
                    comm);
 
-      // everything that moves with the atoms is built here, so a displaced
-      // system is a second reinit rather than a second BasisSetup
-      basisSetup.reinit(atomicSystem);
       profiler.registerEnd("Building the basis");
 
-      profiler.registerStart("Building the Kohn Sham problem");
-      KSDFTSetup<ValueTypeElectrostaticsCoeff,
-                 ValueTypeElectrostaticsBasis,
-                 ValueTypeWaveFunctionCoeff,
-                 ValueTypeWaveFunctionBasis,
-                 memorySpace,
-                 dim>
-        ksdftSetup(scfParams,
-                   eigenSolverParams,
-                   xcParams,
-                   poissonParams,
-                   isPseudopotential,
-                   spinMode,
-                   atomicSystem,
-                   basisSetup,
-                   linAlgOpContext);
-      profiler.registerEnd("Building the Kohn Sham problem");
+      std::vector<int>    fdOffsets;
+      std::vector<double> fdCoefficients;
+      if (solverMode == SolverMode::FDForceCheck)
+        {
+          for (size_type i = 0; i < fdParams.atomIds.size(); i++)
+            utils::throwException(
+              fdParams.atomIds[i] <
+                atomicSystem.getAtomCoordinates().size(),
+              "\"FDCheck/atomIds\" names an atom past the end of the "
+              "system read from \"Atoms/coordinatesFile\".");
 
-      profiler.registerStart("Kohn Sham DFT Solve");
-      ksdftSetup.getKohnShamDFT().solve();
-      profiler.registerEnd("Kohn Sham DFT Solve");
+          if (fdParams.stencil == 3)
+            {
+              fdOffsets      = std::vector<int>{-1, 1};
+              fdCoefficients = std::vector<double>{-1.0 / 2.0, 1.0 / 2.0};
+            }
+          else if (fdParams.stencil == 5)
+            {
+              fdOffsets      = std::vector<int>{-2, -1, 1, 2};
+              fdCoefficients = std::vector<double>{1.0 / 12.0,
+                                                   -2.0 / 3.0,
+                                                   2.0 / 3.0,
+                                                   -1.0 / 12.0};
+            }
+          else
+            {
+              fdOffsets      = std::vector<int>{-3, -2, -1, 1, 2, 3};
+              fdCoefficients = std::vector<double>{-1.0 / 60.0,
+                                                   3.0 / 20.0,
+                                                   -3.0 / 4.0,
+                                                   3.0 / 4.0,
+                                                   -3.0 / 20.0,
+                                                   1.0 / 60.0};
+            }
+        }
+
+      const size_type numComponents =
+        solverMode == SolverMode::FDForceCheck ?
+          fdParams.atomIds.size() * fdParams.dims.size() :
+          0;
+      const size_type numEvaluations =
+        solverMode == SolverMode::FDForceCheck ?
+          numComponents * fdOffsets.size() :
+          1;
+
+      std::vector<double> evaluationEnergies(numEvaluations, 0.0);
+
+      std::shared_ptr<KSDFTSetup<ValueTypeElectrostaticsCoeff,
+                                 ValueTypeElectrostaticsBasis,
+                                 ValueTypeWaveFunctionCoeff,
+                                 ValueTypeWaveFunctionBasis,
+                                 memorySpace,
+                                 dim>>
+        ksdftSetup = nullptr;
+
+      for (size_type iEvaluation = 0; iEvaluation < numEvaluations;
+           iEvaluation++)
+        {
+          std::vector<utils::Point> coordinates =
+            atomicSystem.getAtomCoordinates();
+
+          if (solverMode == SolverMode::FDForceCheck)
+            {
+              const size_type iComponent = iEvaluation / fdOffsets.size();
+              const size_type iOffset    = iEvaluation % fdOffsets.size();
+              const size_type atomId =
+                fdParams.atomIds[iComponent / fdParams.dims.size()];
+              const size_type dimId =
+                fdParams.dims[iComponent % fdParams.dims.size()];
+
+              coordinates[atomId][dimId] +=
+                fdOffsets[iOffset] * fdParams.gridSize;
+
+              rootCout << "\nFinite difference evaluation "
+                       << iEvaluation + 1 << " of " << numEvaluations
+                       << ": atom " << atomId << ", direction " << dimId
+                       << ", displacement " << fdOffsets[iOffset] << " x "
+                       << fdParams.gridSize << "\n";
+            }
+
+          const atoms::AtomicSystemSetup evaluationSystem(atomicSystem,
+                                                          coordinates);
+
+          // everything that moves with the atoms is built here, so a
+          // displaced system is a second reinit rather than a second
+          // BasisSetup
+          basisSetup.reinit(evaluationSystem);
+
+          profiler.registerStart("Building the Kohn Sham problem");
+          if (ksdftSetup == nullptr)
+            ksdftSetup =
+              std::make_shared<KSDFTSetup<ValueTypeElectrostaticsCoeff,
+                                          ValueTypeElectrostaticsBasis,
+                                          ValueTypeWaveFunctionCoeff,
+                                          ValueTypeWaveFunctionBasis,
+                                          memorySpace,
+                                          dim>>(scfParams,
+                                                eigenSolverParams,
+                                                xcParams,
+                                                poissonParams,
+                                                isPseudopotential,
+                                                spinMode,
+                                                evaluationSystem,
+                                                basisSetup,
+                                                linAlgOpContext);
+          else
+            ksdftSetup->reinit(evaluationSystem, basisSetup);
+          profiler.registerEnd("Building the Kohn Sham problem");
+
+          profiler.registerStart("Kohn Sham DFT Solve");
+          ksdftSetup->getKohnShamDFT().solve();
+          profiler.registerEnd("Kohn Sham DFT Solve");
+
+          evaluationEnergies[iEvaluation] =
+            ksdftSetup->getKohnShamDFT().getGroundStateEnergy();
+          ksdftSetup->getKohnShamDFT().printTotalInScopeTimings();
+        }
+
+      if (solverMode == SolverMode::FDForceCheck)
+        {
+          rootCout << "\n------------ Finite difference forces ----------\n";
+          rootCout << "stencil " << fdParams.stencil << ", gridSize "
+                   << fdParams.gridSize << "\n";
+
+          for (size_type iComponent = 0; iComponent < numComponents;
+               iComponent++)
+            {
+              const size_type atomId =
+                fdParams.atomIds[iComponent / fdParams.dims.size()];
+              const size_type dimId =
+                fdParams.dims[iComponent % fdParams.dims.size()];
+
+              double derivative = 0.0;
+              rootCout << "atom " << atomId << ", direction " << dimId
+                       << "\n  energies:";
+              for (size_type iOffset = 0; iOffset < fdOffsets.size();
+                   iOffset++)
+                {
+                  const double energy =
+                    evaluationEnergies[iComponent * fdOffsets.size() + iOffset];
+                  rootCout << " " << energy;
+                  derivative += fdCoefficients[iOffset] * energy;
+                }
+              derivative /= fdParams.gridSize;
+
+              rootCout << "\n  force: " << -derivative << "\n";
+            }
+        }
 
       profiler.print();
-      ksdftSetup.getKohnShamDFT().printTotalInScopeTimings();
     }
 
     // the combinations the drivers span, matching basis::BasisSetup

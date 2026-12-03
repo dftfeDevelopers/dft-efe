@@ -57,10 +57,41 @@ namespace dftefe
                                          dim> &           basisSetup,
                  std::shared_ptr<linearAlgebra::LinAlgOpContext<memorySpace>>
                    linAlgOpContext)
-      : d_electronicChargeDensityFunction(nullptr)
+      : d_scfParams(scfParams)
+      , d_eigenSolverParams(eigenSolverParams)
+      , d_xcParams(xcParams)
+      , d_poissonParams(poissonParams)
+      , d_isPseudopotential(isPseudopotential)
+      , d_spinMode(spinMode)
+      , d_linAlgOpContext(linAlgOpContext)
+      , d_electronicChargeDensityFunction(nullptr)
       , d_totalElectroPotentialFunction(nullptr)
       , d_externalPotentialFunction(nullptr)
       , d_kohnShamDFT(nullptr)
+    {
+      reinit(atomicSystem, basisSetup);
+    }
+
+    template <typename ValueTypeElectrostaticsCoeff,
+              typename ValueTypeElectrostaticsBasis,
+              typename ValueTypeWaveFunctionCoeff,
+              typename ValueTypeWaveFunctionBasis,
+              utils::MemorySpace memorySpace,
+              size_type          dim>
+    void
+    KSDFTSetup<ValueTypeElectrostaticsCoeff,
+               ValueTypeElectrostaticsBasis,
+               ValueTypeWaveFunctionCoeff,
+               ValueTypeWaveFunctionBasis,
+               memorySpace,
+               dim>::
+      reinit(const atoms::AtomicSystemSetup &atomicSystem,
+             const basis::BasisSetup<ValueTypeElectrostaticsCoeff,
+                                     ValueTypeElectrostaticsBasis,
+                                     ValueTypeWaveFunctionCoeff,
+                                     ValueTypeWaveFunctionBasis,
+                                     memorySpace,
+                                     dim> &  basisSetup)
     {
       // rho_at and phi_at sum over the images as well, and the
       // electrostatics operator reads the same list via getExtendedAtoms,
@@ -112,20 +143,20 @@ namespace dftefe
           extendedAtomSymbols,
           extendedAtomCoordinates,
           "density",
-          linAlgOpContext.get());
+          d_linAlgOpContext.get());
 
-      if (poissonParams.isDeltaRhoPoissonSolve)
+      if (d_poissonParams.isDeltaRhoPoissonSolve)
         d_totalElectroPotentialFunction =
           std::make_shared<const atoms::AtomSuperpositionFunction<memorySpace>>(
             atomicSystem.getRhoVtotDataContainer(),
             extendedAtomSymbols,
             extendedAtomCoordinates,
             "vtotal",
-            linAlgOpContext.get());
+            d_linAlgOpContext.get());
 
       // the all-electron routes take the bare nuclear potential; the
       // pseudopotential ones take the PSP files instead
-      if (!isPseudopotential)
+      if (!d_isPseudopotential)
         d_externalPotentialFunction =
           std::make_shared<const utils::PointChargePotentialFunction>(
             extendedAtomCoordinates, extendedAtomCharges);
@@ -149,16 +180,16 @@ namespace dftefe
         }
 
       utils::throwException(
-        !(poissonParams.isNumericalNuclearSolve &&
-          poissonParams.isDeltaRhoPoissonSolve),
+        !(d_poissonParams.isNumericalNuclearSolve &&
+          d_poissonParams.isDeltaRhoPoissonSolve),
         "The numerical nuclear solve and the delta rho solve are two routes "
         "to the same self energy cancellation, so only one may be on.");
 
       utils::throwException(
-        !(isPseudopotential && poissonParams.isNumericalNuclearSolve),
+        !(d_isPseudopotential && d_poissonParams.isNumericalNuclearSolve),
         "A pseudopotential run has no numerical nuclear solve route.");
 
-      if (isPseudopotential && !poissonParams.isDeltaRhoPoissonSolve)
+      if (d_isPseudopotential && !d_poissonParams.isDeltaRhoPoissonSolve)
         {
           d_kohnShamDFT =
             std::make_shared<KohnShamDFT<ValueTypeElectrostaticsCoeff,
@@ -170,20 +201,20 @@ namespace dftefe
               atomicSystem.getAtomCoordinates(),
               atomicSystem.getAtomCharges(),
               atomicSystem.getAtomSymbols(),
-              poissonParams.rc,
+              d_poissonParams.rc,
               atomicSystem.getNumElectrons(),
-              eigenSolverParams.numWantedEigenvalues,
-              eigenSolverParams.smearingTemperature,
-              eigenSolverParams.fermiEnergyTolerance,
-              eigenSolverParams.fracOccupancyTolerance,
-              eigenSolverParams.eigenSolveResidualTolerance,
-              scfParams.scfDensityResidualNormTolerance,
-              eigenSolverParams.maxChebyshevFilterPass,
-              scfParams.maxSCFIter,
-              scfParams.evaluateEnergyEverySCF,
-              scfParams.mixingHistory,
-              scfParams.mixingParameter,
-              scfParams.isAdaptiveAndersonMixingParameter,
+              d_eigenSolverParams.numWantedEigenvalues,
+              d_eigenSolverParams.smearingTemperature,
+              d_eigenSolverParams.fermiEnergyTolerance,
+              d_eigenSolverParams.fracOccupancyTolerance,
+              d_eigenSolverParams.eigenSolveResidualTolerance,
+              d_scfParams.scfDensityResidualNormTolerance,
+              d_eigenSolverParams.maxChebyshevFilterPass,
+              d_scfParams.maxSCFIter,
+              d_scfParams.evaluateEnergyEverySCF,
+              d_scfParams.mixingHistory,
+              d_scfParams.mixingParameter,
+              d_scfParams.isAdaptiveAndersonMixingParameter,
               *d_electronicChargeDensityFunction,
               basisSetup.getElectrostaticsBasisManager(),
               basisSetup.getEigenSolveBasisManagers(),
@@ -198,22 +229,22 @@ namespace dftefe
               basisSetup.getEigenSolveDataStorages(
                 "AtomCenterNonLocalOperator"),
               atomicSystem.getAtomSymbolToPSPFileName(),
-              xcParams.functional,
-              linAlgOpContext,
+              d_xcParams.functional,
+              d_linAlgOpContext,
               basisSetup.getMContextForInv(),
               basisSetup.getMContext(),
               basisSetup.getMInvContext(),
               true,
               extendedAtomMagZFactors,
-              spinMode,
-              eigenSolverParams.chebyshevPolynomialDegree,
+              d_spinMode,
+              d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
               kPointSymmetrization);
           return;
         }
 
-      if (isPseudopotential)
+      if (d_isPseudopotential)
         {
           d_kohnShamDFT =
             std::make_shared<KohnShamDFT<ValueTypeElectrostaticsCoeff,
@@ -225,20 +256,20 @@ namespace dftefe
               atomicSystem.getAtomCoordinates(),
               atomicSystem.getAtomCharges(),
               atomicSystem.getAtomSymbols(),
-              poissonParams.rc,
+              d_poissonParams.rc,
               atomicSystem.getNumElectrons(),
-              eigenSolverParams.numWantedEigenvalues,
-              eigenSolverParams.smearingTemperature,
-              eigenSolverParams.fermiEnergyTolerance,
-              eigenSolverParams.fracOccupancyTolerance,
-              eigenSolverParams.eigenSolveResidualTolerance,
-              scfParams.scfDensityResidualNormTolerance,
-              eigenSolverParams.maxChebyshevFilterPass,
-              scfParams.maxSCFIter,
-              scfParams.evaluateEnergyEverySCF,
-              scfParams.mixingHistory,
-              scfParams.mixingParameter,
-              scfParams.isAdaptiveAndersonMixingParameter,
+              d_eigenSolverParams.numWantedEigenvalues,
+              d_eigenSolverParams.smearingTemperature,
+              d_eigenSolverParams.fermiEnergyTolerance,
+              d_eigenSolverParams.fracOccupancyTolerance,
+              d_eigenSolverParams.eigenSolveResidualTolerance,
+              d_scfParams.scfDensityResidualNormTolerance,
+              d_eigenSolverParams.maxChebyshevFilterPass,
+              d_scfParams.maxSCFIter,
+              d_scfParams.evaluateEnergyEverySCF,
+              d_scfParams.mixingHistory,
+              d_scfParams.mixingParameter,
+              d_scfParams.isAdaptiveAndersonMixingParameter,
               *d_totalElectroPotentialFunction,
               *d_electronicChargeDensityFunction,
               basisSetup.getElectrostaticsBasisManager(),
@@ -254,23 +285,23 @@ namespace dftefe
               basisSetup.getEigenSolveDataStorages(
                 "AtomCenterNonLocalOperator"),
               atomicSystem.getAtomSymbolToPSPFileName(),
-              xcParams.functional,
-              linAlgOpContext,
+              d_xcParams.functional,
+              d_linAlgOpContext,
               basisSetup.getMContextForInv(),
               basisSetup.getMContext(),
               basisSetup.getMInvContext(),
               true,
-              poissonParams.tciaParams,
+              d_poissonParams.tciaParams,
               extendedAtomMagZFactors,
-              spinMode,
-              eigenSolverParams.chebyshevPolynomialDegree,
+              d_spinMode,
+              d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
               kPointSymmetrization);
           return;
         }
 
-      if (poissonParams.isDeltaRhoPoissonSolve)
+      if (d_poissonParams.isDeltaRhoPoissonSolve)
         {
           d_kohnShamDFT =
             std::make_shared<KohnShamDFT<ValueTypeElectrostaticsCoeff,
@@ -282,20 +313,20 @@ namespace dftefe
               atomicSystem.getAtomCoordinates(),
               atomicSystem.getAtomCharges(),
               atomicSystem.getAtomSymbols(),
-              poissonParams.rc,
+              d_poissonParams.rc,
               atomicSystem.getNumElectrons(),
-              eigenSolverParams.numWantedEigenvalues,
-              eigenSolverParams.smearingTemperature,
-              eigenSolverParams.fermiEnergyTolerance,
-              eigenSolverParams.fracOccupancyTolerance,
-              eigenSolverParams.eigenSolveResidualTolerance,
-              scfParams.scfDensityResidualNormTolerance,
-              eigenSolverParams.maxChebyshevFilterPass,
-              scfParams.maxSCFIter,
-              scfParams.evaluateEnergyEverySCF,
-              scfParams.mixingHistory,
-              scfParams.mixingParameter,
-              scfParams.isAdaptiveAndersonMixingParameter,
+              d_eigenSolverParams.numWantedEigenvalues,
+              d_eigenSolverParams.smearingTemperature,
+              d_eigenSolverParams.fermiEnergyTolerance,
+              d_eigenSolverParams.fracOccupancyTolerance,
+              d_eigenSolverParams.eigenSolveResidualTolerance,
+              d_scfParams.scfDensityResidualNormTolerance,
+              d_eigenSolverParams.maxChebyshevFilterPass,
+              d_scfParams.maxSCFIter,
+              d_scfParams.evaluateEnergyEverySCF,
+              d_scfParams.mixingHistory,
+              d_scfParams.mixingParameter,
+              d_scfParams.isAdaptiveAndersonMixingParameter,
               *d_totalElectroPotentialFunction,
               *d_electronicChargeDensityFunction,
               basisSetup.getElectrostaticsBasisManager(),
@@ -309,25 +340,25 @@ namespace dftefe
               basisSetup.getEigenSolveDataStorages("ElectrostaticsHamiltonian"),
               basisSetup.getEigenSolveDataStorages("EXCHamiltonian"),
               *d_externalPotentialFunction,
-              xcParams.functional,
-              linAlgOpContext,
+              d_xcParams.functional,
+              d_linAlgOpContext,
               basisSetup.getMContextForInv(),
               basisSetup.getMContext(),
               basisSetup.getMInvContext(),
               true,
-              poissonParams.tciaParams,
+              d_poissonParams.tciaParams,
               extendedAtomMagZFactors,
-              spinMode,
-              eigenSolverParams.isGHEP,
-              eigenSolverParams.orthoType,
-              eigenSolverParams.chebyshevPolynomialDegree,
+              d_spinMode,
+              d_eigenSolverParams.isGHEP,
+              d_eigenSolverParams.orthoType,
+              d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
               kPointSymmetrization);
           return;
         }
 
-      if (poissonParams.isNumericalNuclearSolve)
+      if (d_poissonParams.isNumericalNuclearSolve)
         {
           d_kohnShamDFT =
             std::make_shared<KohnShamDFT<ValueTypeElectrostaticsCoeff,
@@ -338,20 +369,20 @@ namespace dftefe
                                          dim>>(
               atomicSystem.getAtomCoordinates(),
               atomicSystem.getAtomCharges(),
-              poissonParams.rc,
+              d_poissonParams.rc,
               atomicSystem.getNumElectrons(),
-              eigenSolverParams.numWantedEigenvalues,
-              eigenSolverParams.smearingTemperature,
-              eigenSolverParams.fermiEnergyTolerance,
-              eigenSolverParams.fracOccupancyTolerance,
-              eigenSolverParams.eigenSolveResidualTolerance,
-              scfParams.scfDensityResidualNormTolerance,
-              eigenSolverParams.maxChebyshevFilterPass,
-              scfParams.maxSCFIter,
-              scfParams.evaluateEnergyEverySCF,
-              scfParams.mixingHistory,
-              scfParams.mixingParameter,
-              scfParams.isAdaptiveAndersonMixingParameter,
+              d_eigenSolverParams.numWantedEigenvalues,
+              d_eigenSolverParams.smearingTemperature,
+              d_eigenSolverParams.fermiEnergyTolerance,
+              d_eigenSolverParams.fracOccupancyTolerance,
+              d_eigenSolverParams.eigenSolveResidualTolerance,
+              d_scfParams.scfDensityResidualNormTolerance,
+              d_eigenSolverParams.maxChebyshevFilterPass,
+              d_scfParams.maxSCFIter,
+              d_scfParams.evaluateEnergyEverySCF,
+              d_scfParams.mixingHistory,
+              d_scfParams.mixingParameter,
+              d_scfParams.isAdaptiveAndersonMixingParameter,
               *d_electronicChargeDensityFunction,
               basisSetup.getElectrostaticsBasisManager(),
               basisSetup.getEigenSolveBasisManagers(),
@@ -367,17 +398,17 @@ namespace dftefe
               basisSetup.getEigenSolveDataStorages("ElectrostaticsHamiltonian"),
               basisSetup.getEigenSolveDataStorages("EXCHamiltonian"),
               *d_externalPotentialFunction,
-              xcParams.functional,
-              linAlgOpContext,
+              d_xcParams.functional,
+              d_linAlgOpContext,
               basisSetup.getMContextForInv(),
               basisSetup.getMContext(),
               basisSetup.getMInvContext(),
               true,
               extendedAtomMagZFactors,
-              spinMode,
-              eigenSolverParams.isGHEP,
-              eigenSolverParams.orthoType,
-              eigenSolverParams.chebyshevPolynomialDegree,
+              d_spinMode,
+              d_eigenSolverParams.isGHEP,
+              d_eigenSolverParams.orthoType,
+              d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
               kPointSymmetrization);
@@ -392,20 +423,20 @@ namespace dftefe
                                                    dim>>(
         atomicSystem.getAtomCoordinates(),
         atomicSystem.getAtomCharges(),
-        poissonParams.rc,
+        d_poissonParams.rc,
         atomicSystem.getNumElectrons(),
-        eigenSolverParams.numWantedEigenvalues,
-        eigenSolverParams.smearingTemperature,
-        eigenSolverParams.fermiEnergyTolerance,
-        eigenSolverParams.fracOccupancyTolerance,
-        eigenSolverParams.eigenSolveResidualTolerance,
-        scfParams.scfDensityResidualNormTolerance,
-        eigenSolverParams.maxChebyshevFilterPass,
-        scfParams.maxSCFIter,
-        scfParams.evaluateEnergyEverySCF,
-        scfParams.mixingHistory,
-        scfParams.mixingParameter,
-        scfParams.isAdaptiveAndersonMixingParameter,
+        d_eigenSolverParams.numWantedEigenvalues,
+        d_eigenSolverParams.smearingTemperature,
+        d_eigenSolverParams.fermiEnergyTolerance,
+        d_eigenSolverParams.fracOccupancyTolerance,
+        d_eigenSolverParams.eigenSolveResidualTolerance,
+        d_scfParams.scfDensityResidualNormTolerance,
+        d_eigenSolverParams.maxChebyshevFilterPass,
+        d_scfParams.maxSCFIter,
+        d_scfParams.evaluateEnergyEverySCF,
+        d_scfParams.mixingHistory,
+        d_scfParams.mixingParameter,
+        d_scfParams.isAdaptiveAndersonMixingParameter,
         *d_electronicChargeDensityFunction,
         basisSetup.getElectrostaticsBasisManager(),
         basisSetup.getEigenSolveBasisManagers(),
@@ -417,17 +448,17 @@ namespace dftefe
         basisSetup.getEigenSolveDataStorages("ElectrostaticsHamiltonian"),
         basisSetup.getEigenSolveDataStorages("EXCHamiltonian"),
         *d_externalPotentialFunction,
-        xcParams.functional,
-        linAlgOpContext,
+        d_xcParams.functional,
+        d_linAlgOpContext,
         basisSetup.getMContextForInv(),
         basisSetup.getMContext(),
         basisSetup.getMInvContext(),
         true,
         extendedAtomMagZFactors,
-        spinMode,
-        eigenSolverParams.isGHEP,
-        eigenSolverParams.orthoType,
-        eigenSolverParams.chebyshevPolynomialDegree,
+        d_spinMode,
+        d_eigenSolverParams.isGHEP,
+        d_eigenSolverParams.orthoType,
+        d_eigenSolverParams.chebyshevPolynomialDegree,
         MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
         imageAtomGenerator,
         kPointSymmetrization);
