@@ -22,6 +22,8 @@ ENDIF()
 
 # Add source files here
 set(DFT-EFE-BASIS-SOURCES
+	BasisParameters.cpp
+	BasisSetup.cpp
 	TriangulationCellDealii.cpp
 	PeriodicImageAtomGenerator.cpp
 	ReciprocalLattice.cpp

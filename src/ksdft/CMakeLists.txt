@@ -36,6 +36,9 @@ ENDIF()
 # Add source files here
 set(DFT-EFE-KSDFT-SOURCES
 	Defaults.cpp
+	KSDFTParameters.cpp
+	KSDFTSetup.cpp
+	RunKohnShamDFT.cpp
 	FractionalOccupancyFunction.cpp
 	KohnShamOperatorContextFE.cpp
 	KineticFE.cpp

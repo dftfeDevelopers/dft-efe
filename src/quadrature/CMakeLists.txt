@@ -25,6 +25,7 @@ set(DFT-EFE-QUADRATURE-SOURCES
 	QuadratureRuleGaussIterated.cpp
 	QuadratureValuesContainer.cpp
 	Integrate.cpp
+	QuadratureRuleParameters.cpp
 	Defaults.cpp)
 
 add_library(dft-efe-quadrature SHARED ${DFT-EFE-QUADRATURE-SOURCES})

@@ -14,6 +14,8 @@ ENDIF()
 
 # Add source files here
 set(DFT-EFE-ATOMS-SOURCES
+    AtomicSystemParameters.cpp
+    AtomicSystemSetup.cpp
     SphericalDataNumerical.cpp
     Defaults.cpp
     SphericalHarmonicFunctions.cpp

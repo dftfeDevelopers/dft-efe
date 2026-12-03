@@ -37,10 +37,15 @@
 #include <ksdft/DensityCalculator.h>
 #include <ksdft/KohnShamDFT.h>
 #include <basis/ReciprocalLattice.h>
+#include <basis/SpaceGroup.h>
 #include <basis/GenerateMesh.h>
 #include <utils/ConditionalOStream.h>
 #include <atoms/AtomSevereFunction.h>
 #include <atoms/SphericalHarmonics.h>
+#include <utils/JsonReader.h>
+#include <basis/BasisParameters.h>
+#include <basis/Defaults.h>
+#include <quadrature/Defaults.h>
 #include <filesystem>
 
 #include <iostream>
@@ -359,65 +364,94 @@ int main(int argc, char** argv)
   rootCout << "Reading parameter file: "<<parameterInputFileName<<std::endl;
 
   // Read parameters
-  double xmax = readParameter<double>(parameterInputFileName, "xmax", rootCout);
-  double ymax = readParameter<double>(parameterInputFileName, "ymax", rootCout);
-  double zmax = readParameter<double>(parameterInputFileName, "zmax", rootCout);
-  double radiusAtAtom = readParameter<double>(parameterInputFileName, "radiusAtAtom", rootCout);;
-  double meshSizeAtAtom = readParameter<double>(parameterInputFileName, "meshSizeAtAtom", rootCout);;
-  double radiusAroundAtom = readParameter<double>(parameterInputFileName, "radiusAroundAtom", rootCout);;
-  double meshSizeAroundAtom = readParameter<double>(parameterInputFileName, "meshSizeAroundAtom", rootCout);;
-  double rc = readParameter<double>(parameterInputFileName, "rc", rootCout);
-  dftefe::size_type feOrderElec = readParameter<dftefe::size_type>(parameterInputFileName, "feOrderElectrostatics", rootCout);
-  dftefe::size_type feOrderEigen = readParameter<dftefe::size_type>(parameterInputFileName, "feOrderEigenSolve", rootCout); 
-  double    smearingTemperature = readParameter<double>(parameterInputFileName, "smearingTemperature", rootCout);
-  double    fermiEnergyTolerance = readParameter<double>(parameterInputFileName, "fermiEnergyTolerance", rootCout);
-  double    fracOccupancyTolerance = readParameter<double>(parameterInputFileName, "fracOccupancyTolerance", rootCout);
-  double    eigenSolveResidualTolerance = readParameter<double>(parameterInputFileName, "eigenSolveResidualTolerance", rootCout);
-  size_type maxChebyshevFilterPass = readParameter<size_type>(parameterInputFileName, "maxChebyshevFilterPass", rootCout);
+  utils::JsonReader json(parameterInputFileName);
+
+  // the lattice arrives as three rows of three; this body wants the
+  // diagonal, which is what a cuboidal domain carries
+  const std::vector<double> &domainVectorsRead =
+    json.getDoubleArray("Geometry/domainVectors");
+  double xmax = domainVectorsRead[0];
+  double ymax = domainVectorsRead[4];
+  double zmax = domainVectorsRead[8];
+  double radiusAtAtom = json.getDouble("Mesh/radiusAtAtom");
+  double meshSizeAtAtom = json.getDouble("Mesh/meshSizeAtAtom");
+  double radiusAroundAtom = json.getDouble("Mesh/radiusAroundAtom");
+  double meshSizeAroundAtom = json.getDouble("Mesh/meshSizeAroundAtom");
+  double rc = json.getDouble("Electrostatics/rc");
+  dftefe::size_type feOrderElec = json.getInt("Mesh/feOrderElectrostatics");
+  dftefe::size_type feOrderEigen = json.getInt("Mesh/feOrderEigenSolve");
+  double    smearingTemperature = json.getDouble("EigenSolver/smearingTemperature");
+  double    fermiEnergyTolerance = json.getDouble("EigenSolver/fermiEnergyTolerance", 1e-8);
+  double    fracOccupancyTolerance = json.getDouble("EigenSolver/fracOccupancyTolerance", 1e-3);
+  double    eigenSolveResidualTolerance = json.getDouble("EigenSolver/eigenSolveResidualTolerance");
+  size_type maxChebyshevFilterPass = json.getInt("EigenSolver/maxChebyshevFilterPass", 100);
   // Optional: if not present in the parameter file (or 0), the Chebyshev
   // polynomial degree is computed each SCF iteration from the internal
   // CHEBY_ORDER_LOOKUP table (see ksdft::LinearEigenSolverDefaults) instead.
-  size_type chebyshevPolynomialDegree = readParameter<size_type>(parameterInputFileName, "chebyshevPolynomialDegree", rootCout, false, false, size_type(0));
-  size_type numWantedEigenvalues = readParameter<size_type>(parameterInputFileName, "numWantedEigenvalues", rootCout);
-  double scfDensityResidualNormTolerance = readParameter<double>(parameterInputFileName, "scfDensityResidualNormTolerance", rootCout);
-  size_type maxSCFIter = readParameter<size_type>(parameterInputFileName, "maxSCFIter", rootCout);
-  size_type mixingHistory = readParameter<size_type>(parameterInputFileName, "mixingHistory", rootCout);
-  double mixingParameter = readParameter<double>(parameterInputFileName, "mixingParameter", rootCout);
-  bool isAdaptiveAndersonMixingParameter = readParameter<bool>(parameterInputFileName, "isAdaptiveAndersonMixingParameter", rootCout);
-  bool evaluateEnergyEverySCF = readParameter<bool>(parameterInputFileName, "evaluateEnergyEverySCF", rootCout);
+  size_type chebyshevPolynomialDegree = json.getInt("EigenSolver/chebyshevPolynomialDegree", 0);
+  size_type numWantedEigenvalues = json.getInt("EigenSolver/numWantedEigenvalues");
+  double scfDensityResidualNormTolerance = json.getDouble("SCF/scfDensityResidualNormTolerance");
+  size_type maxSCFIter = json.getInt("SCF/maxSCFIter");
+  size_type mixingHistory = json.getInt("SCF/mixingHistory");
+  double mixingParameter = json.getDouble("SCF/mixingParameter");
+  bool isAdaptiveAndersonMixingParameter = json.getBool("SCF/isAdaptiveAndersonMixingParameter", false);
+  bool evaluateEnergyEverySCF = json.getBool("SCF/evaluateEnergyEverySCF", false);
   const size_type dim = 3;
 
-  double atomPartitionTolerance = readParameter<double>(parameterInputFileName, "atomPartitionTolerance", rootCout);
-  double smallestCellVolume = readParameter<double>(parameterInputFileName, "smallestCellVolume", rootCout);
-  dftefe::size_type maxRecursion = readParameter<dftefe::size_type>(parameterInputFileName, "maxRecursion", rootCout);
-  double adaptiveQuadAbsTolerance = readParameter<double>(parameterInputFileName, "adaptiveQuadAbsTolerance", rootCout);
-  double adaptiveQuadRelTolerance = readParameter<double>(parameterInputFileName, "adaptiveQuadRelTolerance", rootCout);
-  double integralThreshold = readParameter<double>(parameterInputFileName, "integralThreshold", rootCout);
+  // no JSON key carries these three, so the parameter driven binary runs
+  // on the library defaults and this driver takes them from the same place
+  double atomPartitionTolerance = basis::ECIDefaults::ATOM_PARTITION_TOLERANCE;
+  double smallestCellVolume =
+    quadrature::QuadratureRuleAdaptiveDefaults::SMALLEST_CELL_VOLUME;
+  dftefe::size_type maxRecursion =
+    quadrature::QuadratureRuleAdaptiveDefaults::MAX_RECURSION;
 
-  bool isNumericalNuclearSolve = readParameter<bool>(parameterInputFileName, "isNumericalNuclearSolve", rootCout);
-  bool isDeltaRhoPoissonSolve = readParameter<bool>(parameterInputFileName, "isDeltaRhoPoissonSolve", rootCout);
+  bool isNumericalNuclearSolve = json.getBool("Electrostatics/isNumericalNuclearSolve");
+  bool isDeltaRhoPoissonSolve = json.getBool("Electrostatics/isDeltaRhoPoissonSolve");
 
-  std::string coordinatesDataFile = readParameter<std::string>(parameterInputFileName, "coordinatesDataFile", rootCout , false , false);
-  std::string basisDataFile = readParameter<std::string>(parameterInputFileName, "basisDataFile", rootCout , false , false);
+  // JSON holds the adaptive tolerances per basis data storage while this
+  // body drives every rule from one set, so read the resolved parameters
+  // and take the set the eigensolve storages carry
+  basis::MeshParameters meshParamsRead;
+  basis::readMeshParameters(json, meshParamsRead);
+  basis::BasisParameters basisParamsRead;
+  basis::readBasisParameters(json, basisParamsRead);
+  std::map<std::string, quadrature::QuadratureRuleParameters> quadParamsRead;
+  basis::readQuadratureParameters(json,
+                                  basisParamsRead.basisType,
+                                  meshParamsRead,
+                                  false,
+                                  isDeltaRhoPoissonSolve,
+                                  isNumericalNuclearSolve,
+                                  quadParamsRead);
+  double adaptiveQuadAbsTolerance =
+    quadParamsRead.at("KineticHamiltonian").absTolerance;
+  double adaptiveQuadRelTolerance =
+    quadParamsRead.at("KineticHamiltonian").relTolerance;
+  double integralThreshold =
+    quadParamsRead.at("KineticHamiltonian").integralThreshold;
+
+  std::string coordinatesDataFile = json.getString("Atoms/coordinatesFile", "");
+  std::string basisDataFile = json.getString("Atoms/basisDataFile", "");
   // optional: read density and vtotal (rho_at, phi_at) from a different
   // atomic reference. Empty means take them from basisDataFile.
-  std::string basisDataFileRhoVtot = readParameter<std::string>(parameterInputFileName, "basisDataFileRhoVtot", rootCout , false , false, std::string(""));
+  std::string basisDataFileRhoVtot = json.getString("Atoms/basisDataFileRhoVtot", "");
 
- std::string tciaFolder = readParameter<std::string>(parameterInputFileName, "tciaFolder", rootCout , false , false);
-  std::string tciaOutFilePrefix = readParameter<std::string>(parameterInputFileName, "tciaOutFilePrefix", rootCout , false , false);
+  std::string tciaFolder = json.getString("Electrostatics/tciaFolder", "");
+  std::string tciaOutFilePrefix = json.getString("Electrostatics/tciaOutFilePrefix", "");
 
   const atoms::TCIADataParams  tciaparams{tciaFolder , tciaOutFilePrefix};
 
-  std::string xcFunctional = readParameter<std::string>(parameterInputFileName, "xc", rootCout, false, false, std::string("GGA-PBE"));
-  std::string spinModeStr = readParameter<std::string>(parameterInputFileName, "spintype", rootCout, false, false, std::string("Unpolarized"));
+  std::string xcFunctional = json.getString("XC/functional", "GGA-PBE");
+  std::string spinModeStr = json.getString("Mode/spinMode", "Unpolarized");
   ksdft::SpinMode spinMode = ksdft::SpinMode::Unpolarized;
   if (spinModeStr == "Collinear")
     spinMode = ksdft::SpinMode::Collinear;
   else if (spinModeStr == "NonCollinear")
     spinMode = ksdft::SpinMode::NonCollinear;
 
-  bool isGHEP = readParameter<bool>(parameterInputFileName, "isGHEP", rootCout, false, false, true);
-  std::string orthoTypeStr = readParameter<std::string>(parameterInputFileName, "orthoType", rootCout, false, false, std::string("CHOLESKY_GRAMSCHMIDT"));
+  bool isGHEP = json.getBool("EigenSolver/isGHEP", true);
+  std::string orthoTypeStr = json.getString("EigenSolver/orthoType", "CHOLESKY_GRAMSCHMIDT");
   linearAlgebra::OrthogonalizationType orthoType = linearAlgebra::OrthogonalizationType::CHOLESKY_GRAMSCHMIDT;
   if (orthoTypeStr == "MULTIPASS_CGS")
     orthoType = linearAlgebra::OrthogonalizationType::MULTIPASS_CGS;
@@ -430,12 +464,9 @@ int main(int argc, char** argv)
     std::shared_ptr<basis::TriangulationBase> triangulationBase =
         std::make_shared<basis::TriangulationDealiiParallel<dim>>(comm);
   // default 0: non periodic,
-  const int periodicX = readParameter<int>(
-    parameterInputFileName, "periodicX", rootCout, true, false, 0);
-  const int periodicY = readParameter<int>(
-    parameterInputFileName, "periodicY", rootCout, true, false, 0);
-  const int periodicZ = readParameter<int>(
-    parameterInputFileName, "periodicZ", rootCout, true, false, 0);
+  const int periodicX = json.getBool("Geometry/periodicX", false) ? 1 : 0;
+  const int periodicY = json.getBool("Geometry/periodicY", false) ? 1 : 0;
+  const int periodicZ = json.getBool("Geometry/periodicZ", false) ? 1 : 0;
 
   std::vector<bool> isPeriodicFlags(dim, false);
   isPeriodicFlags[0] = (periodicX != 0);
@@ -466,55 +497,27 @@ int main(int argc, char** argv)
 
   // Brillouin zone sampling; every parameter is optional and the defaults
   // give the single Gamma point. A non-periodic direction gets k = 0 only.
-  const int useGroupSymmetry = readParameter<int>(
-    parameterInputFileName, "useGroupSymmetry", rootCout, true, false, 0);
-  const int useTimeReversalSymmetry = readParameter<int>(
-    parameterInputFileName, "useTimeReversalSymmetry", rootCout, true, false, 0);
-  const std::string kPointRuleFile = readParameter<std::string>(
-    parameterInputFileName, "kPointRuleFile", rootCout, false, false, std::string(""));
+  basis::KPointParameters kPointParamsRead;
+  basis::readKPointParameters(json, dim, kPointParamsRead);
+  const int useGroupSymmetry = kPointParamsRead.useGroupSymmetry ? 1 : 0;
+  const int useTimeReversalSymmetry =
+    kPointParamsRead.useTimeReversalSymmetry ? 1 : 0;
+  const std::string kPointRuleFile = kPointParamsRead.kPointRuleFile;
   std::vector<size_type> samplingPoints(dim, 1);
-  samplingPoints[0] = readParameter<size_type>(
-    parameterInputFileName, "samplingPointsX", rootCout, true, false, 1);
-  samplingPoints[1] = readParameter<size_type>(
-    parameterInputFileName, "samplingPointsY", rootCout, true, false, 1);
-  samplingPoints[2] = readParameter<size_type>(
-    parameterInputFileName, "samplingPointsZ", rootCout, true, false, 1);
+  samplingPoints[0] = kPointParamsRead.samplingPoints[0];
+  samplingPoints[1] = kPointParamsRead.samplingPoints[1];
+  samplingPoints[2] = kPointParamsRead.samplingPoints[2];
   std::vector<bool> samplingShift(dim, false);
-  samplingShift[0] = (readParameter<int>(
-    parameterInputFileName, "samplingShiftX", rootCout, true, false, 0) != 0);
-  samplingShift[1] = (readParameter<int>(
-    parameterInputFileName, "samplingShiftY", rootCout, true, false, 0) != 0);
-  samplingShift[2] = (readParameter<int>(
-    parameterInputFileName, "samplingShiftZ", rootCout, true, false, 0) != 0);
+  samplingShift[0] = kPointParamsRead.samplingShift[0];
+  samplingShift[1] = kPointParamsRead.samplingShift[1];
+  samplingShift[2] = kPointParamsRead.samplingShift[2];
 
-  utils::throwException(
-    useGroupSymmetry == 0,
-    "useGroupSymmetry: reducing the k-points by the point group is not "
-    "implemented.");
   utils::throwException(
     kPointRuleFile.empty(),
     "kPointRuleFile: reading the k-points from a file is not implemented; use "
     "the Monkhorst-Pack parameters samplingPoints* and samplingShift*.");
 
   std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> kPoints;
-  basis::ReciprocalLattice(domainVectors)
-    .generateMonkhorstPackGrid(samplingPoints,
-                               isPeriodicFlags,
-                               samplingShift,
-                               useTimeReversalSymmetry != 0,
-                               kPoints);
-  // a non-periodic direction has k = 0 only, whatever was asked for
-  for (size_type iDim = 0; iDim < dim; iDim++)
-    if (!isPeriodicFlags[iDim] &&
-        (samplingPoints[iDim] > 1 || samplingShift[iDim]))
-      rootCout << "Warning: direction " << iDim
-               << " is not periodic, so its k-point sampling is ignored.\n";
-  rootCout << "Number of k-points: " << kPoints.size() << "\n";
-  for (const auto &kPoint : kPoints)
-    rootCout << "k-point " << (size_type)kPoint.first << ": ("
-             << kPoint.second.coord[0] << ", " << kPoint.second.coord[1]
-             << ", " << kPoint.second.coord[2]
-             << "), weight " << kPoint.second.weight << "\n";
 
   p.registerEnd("Reading Parameter file data");
   p.registerStart("Reading Other Input data");
@@ -672,6 +675,64 @@ int main(int argc, char** argv)
 
     rootCout << " Setting the number of Kohn-Sham wave functions to be " << numWantedEigenvalues << std::endl;
   }
+
+  // The space group is what reduces the k-points, and it needs the atoms,
+  // so both come after the coordinate file has been read. Magnetic moments
+  // are passed only for a spin polarised run, where a spin arrangement can
+  // break a symmetry the positions alone would allow; in an unpolarised one
+  // the moments play no part and would reduce the group for nothing.
+  std::shared_ptr<const basis::SpaceGroup> spaceGroup = nullptr;
+  std::map<basis::kpoint::KPointId, std::vector<basis::kpoint::SymImage>>
+    symImagesOfKPoint;
+  if (useGroupSymmetry != 0)
+    {
+      utils::throwException(
+        basis::SpglibWrapper::isAvailable(),
+        "useGroupSymmetry needs spglib, which this build of dft-efe does "
+        "not have. Configure with --SPGLIB_DIR, or set "
+        "useGroupSymmetry = 0.");
+      spaceGroup =
+        std::make_shared<const basis::SpaceGroup>(domainVectors,
+                                                  atomCoordinatesVec,
+                                                  atomSymbolVec,
+                                                  1e-8,
+                                                  spinMode ==
+                                                      ksdft::SpinMode::
+                                                        Unpolarized ?
+                                                    std::vector<double>() :
+                                                    atomMagMomentsVec);
+      rootCout << "Space group operations found: " << spaceGroup->nSymOps()
+               << "\n";
+    }
+
+  basis::ReciprocalLattice(domainVectors)
+    .generateMonkhorstPackGrid(samplingPoints,
+                               isPeriodicFlags,
+                               samplingShift,
+                               useTimeReversalSymmetry != 0,
+                               kPoints,
+                               spaceGroup.get(),
+                               spaceGroup == nullptr ? nullptr :
+                                                       &symImagesOfKPoint);
+  // a non-periodic direction has k = 0 only, whatever was asked for
+  for (size_type iDim = 0; iDim < dim; iDim++)
+    if (!isPeriodicFlags[iDim] &&
+        (samplingPoints[iDim] > 1 || samplingShift[iDim]))
+      rootCout << "Warning: direction " << iDim
+               << " is not periodic, so its k-point sampling is ignored.\n";
+  rootCout << "Number of k-points: " << kPoints.size() << "\n";
+  for (const auto &kPoint : kPoints)
+    rootCout << "k-point " << (size_type)kPoint.first << ": ("
+             << kPoint.second.coord[0] << ", " << kPoint.second.coord[1]
+             << ", " << kPoint.second.coord[2] << "), weight "
+             << kPoint.second.weight << "\n";
+  if (spaceGroup != nullptr)
+    {
+      size_type numImagesToUnfold = 0;
+      for (const auto &keyAndImages : symImagesOfKPoint)
+        numImagesToUnfold += keyAndImages.second.size() - 1;
+      rootCout << "Symmetry images to unfold: " << numImagesToUnfold << "\n";
+    }
 
   // orbital always. vtotal and density are read here too unless they were
   // given their own file; vtotal stays regardless outside the delta-rho
@@ -1486,6 +1547,107 @@ int main(int argc, char** argv)
     std::map<basis::kpoint::KPointId, std::shared_ptr<const basis::FEBasisDataStorage<ValueTypeWaveFunctionBasis, memorySpace>>> feBDElectrostaticsHamiltonian = efeBasisDataAdaptiveOrbital;
     std::map<basis::kpoint::KPointId, std::shared_ptr<const basis::FEBasisDataStorage<ValueTypeWaveFunctionBasis,memorySpace>>> feBDKineticHamiltonian =  efeBasisDataAdaptiveOrbital;
     std::map<basis::kpoint::KPointId, std::shared_ptr<const basis::FEBasisDataStorage<ValueTypeWaveFunctionBasis, memorySpace>>> feBDEXCHamiltonian = efeBasisDataAdaptiveOrbital;
+
+    // The symmetry images are evaluated in a PRISTINE basis at each image's
+    // own k, the rotated coefficients being in that representation. One per
+    // image, built from the same classical basis the irreducible ones use.
+    std::map<basis::kpoint::KPointId,
+             std::shared_ptr<const basis::FEBasisDataStorage<
+               ValueTypeWaveFunctionBasis,
+               memorySpace>>>
+      efeBasisDataAtSymImage;
+    std::map<basis::kpoint::KPointId,
+             std::shared_ptr<const basis::FEBasisManager<
+               ValueTypeWaveFunctionCoeff,
+               ValueTypeWaveFunctionBasis,
+               memorySpace,
+               dim>>>
+      basisManagerAtSymImage;
+    if (spaceGroup != nullptr)
+      {
+        p.registerStart("Symmetry image basis creation");
+        auto cfeBasisDofHandlerOrbital =
+          enrichClassIntfceOrbital.begin()
+            ->second->getCFEBasisDofHandler();
+        for (const auto &keyAndImages : symImagesOfKPoint)
+          for (size_type iImage = 1; iImage < keyAndImages.second.size();
+               iImage++)
+            {
+              const basis::kpoint::KPointId kImage =
+                keyAndImages.second[iImage].kPointId;
+              if (basisManagerAtSymImage.count(kImage) == 1)
+                continue;
+              const utils::Point kImageCoord = spaceGroup->getImageKPoint(
+                kPoints.at(keyAndImages.first).coord,
+                keyAndImages.second[iImage].symOpIndex);
+
+              auto enrichClassIntfceAtImage = std::make_shared<
+                const basis::EnrichmentClassicalInterfaceSpherical<
+                  ValueTypeWaveFunctionCoeff,
+                  ValueTypeWaveFunctionBasis,
+                  memorySpace,
+                  dim>>(cfeBasisDofHandlerOrbital,
+                        atomSphericalDataContainer,
+                        atomPartitionTolerance,
+                        atomSymbolVec,
+                        atomCoordinatesVec,
+                        "orbital",
+                        comm,
+                        imageAtomGenerator,
+                        kImageCoord);
+
+              auto basisDofHandlerAtImage = std::make_shared<
+                basis::EFEBasisDofHandlerDealii<ValueTypeWaveFunctionCoeff,
+                                                ValueTypeWaveFunctionBasis,
+                                                memorySpace,
+                                                dim>>(
+                enrichClassIntfceAtImage, comm);
+
+              std::shared_ptr<basis::FEBasisDataStorage<
+                ValueTypeWaveFunctionBasis,
+                memorySpace>>
+                efeBasisDataAtImage = std::make_shared<
+                  basis::EFEBasisDataStorageDealii<
+                    ValueTypeWaveFunctionCoeff,
+                    ValueTypeWaveFunctionBasis,
+                    memorySpace,
+                    dim>>(basisDofHandlerAtImage,
+                          quadAttrAdaptive,
+                          basisAttrMap,
+                          *linAlgOpContext,
+                          cfeBasisDataStorageAdaptiveOrbital,
+                          basisScratchWaveFn);
+              efeBasisDataAtImage->evaluateBasisData(
+                quadAttrAdaptive,
+                quadRuleContainerAdaptiveOrbital,
+                basisAttrMap);
+
+              efeBasisDataAtSymImage[kImage] = efeBasisDataAtImage;
+              basisManagerAtSymImage[kImage] = std::make_shared<
+                basis::FEBasisManager<ValueTypeWaveFunctionCoeff,
+                                      ValueTypeWaveFunctionBasis,
+                                      memorySpace,
+                                      dim>>(basisDofHandlerAtImage);
+            }
+        rootCout << "Symmetry image bases built: "
+                 << basisManagerAtSymImage.size() << "\n";
+        p.registerEnd("Symmetry image basis creation");
+      }
+
+    // left empty when useGroupSymmetry is off, which makes the solver build
+    // an ordinary density matrix over the k-points as given
+    ksdft::KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
+                                    ValueTypeWaveFunctionBasis,
+                                    memorySpace,
+                                    dim>
+      kPointSymmetrization;
+    if (spaceGroup != nullptr)
+      {
+        kPointSymmetrization.spaceGroup        = spaceGroup;
+        kPointSymmetrization.symImagesOfKPoint = symImagesOfKPoint;
+        kPointSymmetrization.febdsAtSymImage   = efeBasisDataAtSymImage;
+        kPointSymmetrization.febmAtSymImage    = basisManagerAtSymImage;
+      }
   
     p.registerEnd("Orbital basis datastorage eval");
     p.registerStart("FE Basis Manager Init");
@@ -1679,7 +1841,8 @@ int main(int argc, char** argv)
                                   orthoType,
                                   chebyshevPolynomialDegree,
                                   ksdft::MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
-                                  imageAtomGenerator);
+                                  imageAtomGenerator,
+                                  kPointSymmetrization);
   }
   else if (!isNumericalNuclearSolve && !isDeltaRhoPoissonSolve)
   {
@@ -1729,7 +1892,8 @@ int main(int argc, char** argv)
                                   orthoType,
                                   chebyshevPolynomialDegree,
                                   ksdft::MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
-                                  imageAtomGenerator);
+                                  imageAtomGenerator,
+                                  kPointSymmetrization);
   }
   else if (!isNumericalNuclearSolve && isDeltaRhoPoissonSolve)
   {
@@ -1793,7 +1957,8 @@ int main(int argc, char** argv)
                                   // the electrostatics operator is this
                                   // generator's only consumer; b, V_smear,
                                   // V_ext and rho_at share one envelope
-                                  imageAtomGenerator);
+                                  imageAtomGenerator,
+                                  kPointSymmetrization);
   }
   else
   {

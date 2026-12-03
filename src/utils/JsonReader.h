@@ -34,29 +34,8 @@ namespace dftefe
   {
     /**
      * @brief Reads a JSON file into dftefe containers in one forward pass,
-     * then serves it by slash-separated path.
-     *
-     * Each getter has two forms. With a path alone it throws when the entry
-     * is absent, for values that must be present; with a second argument it
-     * returns that argument instead.
-     *
-     * @code
-     * JsonReader json("pseudodojo.Fe.json");
-     *
-     * const double      nspin  = json.getDouble("nspin");         // required
-     * const size_type   feOrder = json.getInt("Mesh/feOrder", 5);  // default
-     * const std::string symbol = json.getScalarAsString("vext/symbol");
-     *
-     * // whole arrays, flattened row major, with their shape
-     * const std::vector<double> &   psi   = json.getDoubleArray("eigVecsQuad");
-     * const std::vector<size_type> &shape = json.getArrayShape("eigVecsQuad");
-     * // shape is {3000, 1, 5, 5}, so element [i][s][l][n] is at
-     * //   ((i * shape[1] + s) * shape[2] + l) * shape[3] + n
-     * @endcode
-     *
-     * Arrays are handed out by const reference and indexed arithmetically by
-     * the caller. Never walk a document to fetch one element at a time: that
-     * is what this class exists to replace.
+     * then serves it by slash-separated path. Each getter throws when the
+     * entry is absent, or returns a second argument given as the default.
      */
     class JsonReader
     {
@@ -107,7 +86,8 @@ namespace dftefe
 
       /**
        * @brief A rectangular array of any nesting depth, flattened row
-       * major. Throws when absent or when it holds no numbers.
+       * major. Booleans count as 0 or 1. Throws when absent or when it
+       * holds no numbers.
        */
       const std::vector<double> &
       getDoubleArray(const std::string &path) const;
@@ -129,12 +109,9 @@ namespace dftefe
       getKeys(const std::string &path) const;
 
       /**
-       * @brief Throws naming every entry in the file that no getter asked
-       * for. This is what catches a mistyped key in an input file, which is
-       * otherwise silently ignored.
-       *
-       * Keys whose last path component begins with an underscore are exempt,
-       * so "_note" entries serve as comments in a format that has none.
+       * @brief Throws naming every entry no getter asked for, which catches
+       * a mistyped key. A last path component beginning with an underscore
+       * is exempt, so "_note" serves as a comment.
        */
       void
       throwOnUnusedKeys() const;
@@ -142,11 +119,9 @@ namespace dftefe
     private:
       std::string d_fileName;
 
-      // d_rendered holds every scalar as text, reproducing what
-      // std::to_string gave the old readers. The typed maps hold only the
-      // scalars of that type, so asking for the wrong one is an error rather
-      // than a silent conversion, and d_numbers keeps the full precision that
-      // rendering to 6 decimal places would lose.
+      // d_rendered is every scalar as text, as std::to_string gave it. The
+      // typed maps hold only scalars of that type, so a wrong ask is an
+      // error, and d_numbers keeps precision that rendering would lose.
       std::map<std::string, std::string> d_rendered;
       std::map<std::string, double>      d_numbers;
       std::map<std::string, bool>        d_booleans;

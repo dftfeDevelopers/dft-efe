@@ -129,6 +129,13 @@ namespace dftefe
       OTHER_ERROR
     };
 
+    enum class OrthogonalizationType
+    {
+      CHOLESKY_GRAMSCHMIDT,
+      MULTIPASS_CGS,
+      MULTIPASS_LOWDIN,
+    };
+
     struct LapackError
     {
       bool            isSuccess;

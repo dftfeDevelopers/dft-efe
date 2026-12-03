@@ -38,11 +38,8 @@ namespace dftefe
         return prefix + "/" + key;
       }
 
-      //
-      // The flattening pass is the one place a container is filled without
-      // its size known first: a JSON array gives up its length only by being
-      // walked. Rectangular arrays land row major.
-      //
+      // The one place a container is filled without its size known first:
+      // a JSON array gives up its length only by being walked.
       void
       flattenArray(simdjson::ondemand::array arr,
                    const size_type           depth,
@@ -91,6 +88,16 @@ namespace dftefe
                                "a JSON file.");
                 strings.push_back(std::string(asString));
               }
+            else if (type == simdjson::ondemand::json_type::boolean)
+              {
+                // collected as 0 or 1, so that a flag array such as
+                // [false, true, false] reads back through getDoubleArray
+                bool asBool = false;
+                throwException(!element.get_bool().get(asBool),
+                               "Unreadable boolean in an array while reading "
+                               "a JSON file.");
+                numbers.push_back(asBool ? 1.0 : 0.0);
+              }
           }
 
         // the first array seen at this depth fixes the extent; a rectangular
@@ -121,10 +128,8 @@ namespace dftefe
         return std::to_string(numberOut);
       }
 
-      //
-      // One forward pass over the document. Objects recurse, arrays are
-      // flattened, scalars are stored rendered and, by type, natively.
-      //
+      // One forward pass: objects recurse, arrays flatten, scalars are
+      // stored rendered and, by type, natively.
       void
       walkObject(simdjson::ondemand::object                       object,
                  const std::string &                              prefix,

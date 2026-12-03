@@ -303,7 +303,7 @@ namespace dftefe
       }
 
     private:
-      const QuadratureRuleAttributes &d_quadratureRuleAttributes;
+      const QuadratureRuleAttributes d_quadratureRuleAttributes;
       std::vector<std::shared_ptr<const QuadratureRule>> d_quadratureRuleVec;
       std::vector<size_type>                             d_numCellQuadPoints;
       std::vector<size_type>                             d_cellQuadStartIds;

@@ -40,6 +40,10 @@
 #include <iostream>
 
 #include <chrono>
+#include <utils/JsonReader.h>
+#include <basis/BasisParameters.h>
+#include <basis/Defaults.h>
+#include <quadrature/Defaults.h>
 using namespace std::chrono;
 
 using namespace dftefe;
@@ -348,59 +352,87 @@ int main(int argc, char** argv)
   std::string paramDataFile = argv[1];
   std::string parameterInputFileName = sourceDir + paramDataFile;
 
+  utils::JsonReader json(parameterInputFileName);
+
+  // the lattice arrives as three rows of three; this body wants the
+  // diagonal, which is what a cuboidal domain carries
+  const std::vector<double> &domainVectorsRead =
+    json.getDoubleArray("Geometry/domainVectors");
+
+  // the k-point set and the per storage quadrature rules are resolved by
+  // the same library calls the parameter driven binary makes, so a key
+  // left out of the file means the same thing to both
+  basis::KPointParameters kPointParamsRead;
+  basis::readKPointParameters(json, 3, kPointParamsRead);
+
+  basis::MeshParameters meshParamsRead;
+  basis::readMeshParameters(json, meshParamsRead);
+  basis::BasisParameters basisParamsRead;
+  basis::readBasisParameters(json, basisParamsRead);
+  std::map<std::string, quadrature::QuadratureRuleParameters> quadParamsRead;
+  basis::readQuadratureParameters(
+    json,
+    basisParamsRead.basisType,
+    meshParamsRead,
+    json.getString("Mode/calculationType", "ae") == "psp",
+    json.getBool("Electrostatics/isDeltaRhoPoissonSolve"),
+    json.getBool("Electrostatics/isNumericalNuclearSolve"),
+    quadParamsRead);
+
+
   rootCout << "Reading parameter file: "<<parameterInputFileName<<std::endl;
 
   // Read parameters
-  double xmax = readParameter<double>(parameterInputFileName, "xmax", rootCout);
-  double ymax = readParameter<double>(parameterInputFileName, "ymax", rootCout);
-  double zmax = readParameter<double>(parameterInputFileName, "zmax", rootCout);
-  double radiusAtAtom = readParameter<double>(parameterInputFileName, "radiusAtAtom", rootCout);;
-  double meshSizeAtAtom = readParameter<double>(parameterInputFileName, "meshSizeAtAtom", rootCout);;
-  double radiusAroundAtom = readParameter<double>(parameterInputFileName, "radiusAroundAtom", rootCout);;
-  double meshSizeAroundAtom = readParameter<double>(parameterInputFileName, "meshSizeAroundAtom", rootCout);;
-  double rc = readParameter<double>(parameterInputFileName, "rc", rootCout);
-  unsigned int feOrderElec = readParameter<unsigned int>(parameterInputFileName, "feOrderElectrostatics", rootCout);
-  unsigned int feOrderEigen = readParameter<unsigned int>(parameterInputFileName, "feOrderEigenSolve", rootCout); 
-  double    smearingTemperature = readParameter<double>(parameterInputFileName, "smearingTemperature", rootCout);
-  double    fermiEnergyTolerance = readParameter<double>(parameterInputFileName, "fermiEnergyTolerance", rootCout);
-  double    fracOccupancyTolerance = readParameter<double>(parameterInputFileName, "fracOccupancyTolerance", rootCout);
-  double    eigenSolveResidualTolerance = readParameter<double>(parameterInputFileName, "eigenSolveResidualTolerance", rootCout);
-  size_type maxChebyshevFilterPass = readParameter<size_type>(parameterInputFileName, "maxChebyshevFilterPass", rootCout);
-  size_type numWantedEigenvalues = readParameter<size_type>(parameterInputFileName, "numWantedEigenvalues", rootCout);
-  double scfDensityResidualNormTolerance = readParameter<double>(parameterInputFileName, "scfDensityResidualNormTolerance", rootCout);
-  size_type maxSCFIter = readParameter<size_type>(parameterInputFileName, "maxSCFIter", rootCout);
-  size_type mixingHistory = readParameter<size_type>(parameterInputFileName, "mixingHistory", rootCout);
-  double mixingParameter = readParameter<double>(parameterInputFileName, "mixingParameter", rootCout);
-  bool isAdaptiveAndersonMixingParameter = readParameter<bool>(parameterInputFileName, "isAdaptiveAndersonMixingParameter", rootCout);
-  bool evaluateEnergyEverySCF = readParameter<bool>(parameterInputFileName, "evaluateEnergyEverySCF", rootCout);
+  double xmax = domainVectorsRead[0];
+  double ymax = domainVectorsRead[4];
+  double zmax = domainVectorsRead[8];
+  double radiusAtAtom = json.getDouble("Mesh/radiusAtAtom");;
+  double meshSizeAtAtom = json.getDouble("Mesh/meshSizeAtAtom");;
+  double radiusAroundAtom = json.getDouble("Mesh/radiusAroundAtom");;
+  double meshSizeAroundAtom = json.getDouble("Mesh/meshSizeAroundAtom");;
+  double rc = json.getDouble("Electrostatics/rc");
+  unsigned int feOrderElec = json.getInt("Mesh/feOrderElectrostatics");
+  unsigned int feOrderEigen = json.getInt("Mesh/feOrderEigenSolve"); 
+  double    smearingTemperature = json.getDouble("EigenSolver/smearingTemperature");
+  double    fermiEnergyTolerance = json.getDouble("EigenSolver/fermiEnergyTolerance", 1e-8);
+  double    fracOccupancyTolerance = json.getDouble("EigenSolver/fracOccupancyTolerance", 1e-3);
+  double    eigenSolveResidualTolerance = json.getDouble("EigenSolver/eigenSolveResidualTolerance");
+  size_type maxChebyshevFilterPass = json.getInt("EigenSolver/maxChebyshevFilterPass", 100);
+  size_type numWantedEigenvalues = json.getInt("EigenSolver/numWantedEigenvalues");
+  double scfDensityResidualNormTolerance = json.getDouble("SCF/scfDensityResidualNormTolerance");
+  size_type maxSCFIter = json.getInt("SCF/maxSCFIter");
+  size_type mixingHistory = json.getInt("SCF/mixingHistory");
+  double mixingParameter = json.getDouble("SCF/mixingParameter");
+  bool isAdaptiveAndersonMixingParameter = json.getBool("SCF/isAdaptiveAndersonMixingParameter", false);
+  bool evaluateEnergyEverySCF = json.getBool("SCF/evaluateEnergyEverySCF", false);
   const size_type dim = 3;
 
-  unsigned int num1DGaussSubdividedSizeElec = readParameter<unsigned int>(parameterInputFileName, "num1DGaussSubdividedSizeElec", rootCout);
-  unsigned int gaussSubdividedCopiesElec = readParameter<unsigned int>(parameterInputFileName, "gaussSubdividedCopiesElec", rootCout);
+  unsigned int num1DGaussSubdividedSizeElec = quadParamsRead.at("NuclearChargeRhs").order1D;
+  unsigned int gaussSubdividedCopiesElec = quadParamsRead.at("NuclearChargeRhs").copies;
   
-  unsigned int num1DGaussSubdividedSizeEigen = readParameter<unsigned int>(parameterInputFileName, "num1DGaussSubdividedSizeEigen", rootCout);
-  unsigned int gaussSubdividedCopiesEigen = readParameter<unsigned int>(parameterInputFileName, "gaussSubdividedCopiesEigen", rootCout);
+  unsigned int num1DGaussSubdividedSizeEigen = quadParamsRead.at("ElectronicChargeRhs").order1D;
+  unsigned int gaussSubdividedCopiesEigen = quadParamsRead.at("ElectronicChargeRhs").copies;
   
-  bool isNumericalNuclearSolve = readParameter<bool>(parameterInputFileName, "isNumericalNuclearSolve", rootCout);
-  bool isDeltaRhoPoissonSolve = readParameter<bool>(parameterInputFileName, "isDeltaRhoPoissonSolve", rootCout);
+  bool isNumericalNuclearSolve = json.getBool("Electrostatics/isNumericalNuclearSolve");
+  bool isDeltaRhoPoissonSolve = json.getBool("Electrostatics/isDeltaRhoPoissonSolve");
 
-  unsigned int num1DGaussSubdividedSizeGrad = readParameter<unsigned int>(parameterInputFileName, "num1DGaussSubdividedSizeGrad", rootCout);
-  unsigned int gaussSubdividedCopiesGrad = readParameter<unsigned int>(parameterInputFileName, "gaussSubdividedCopiesGrad", rootCout);
-  std::string coordinatesDataFile = readParameter<std::string>(parameterInputFileName, "coordinatesDataFile", rootCout , false , false);
-  std::string basisDataFile = readParameter<std::string>(parameterInputFileName, "basisDataFile", rootCout , false , false);
-  std::string PSPDataFile = readParameter<std::string>(parameterInputFileName, "PSPDataFile", rootCout , false , false);
+  unsigned int num1DGaussSubdividedSizeGrad = quadParamsRead.at("KineticHamiltonian").order1D;
+  unsigned int gaussSubdividedCopiesGrad = quadParamsRead.at("KineticHamiltonian").copies;
+  std::string coordinatesDataFile = json.getString("Atoms/coordinatesFile", "");
+  std::string basisDataFile = json.getString("Atoms/basisDataFile", "");
+  std::string PSPDataFile = json.getString("Atoms/PSPDataFile", "");
 
-  std::string tciaFolder = readParameter<std::string>(parameterInputFileName, "tciaFolder", rootCout , false , false);
-  std::string tciaOutFilePrefix = readParameter<std::string>(parameterInputFileName, "tciaOutFilePrefix", rootCout , false , false);
+  std::string tciaFolder = json.getString("Electrostatics/tciaFolder", "");
+  std::string tciaOutFilePrefix = json.getString("Electrostatics/tciaOutFilePrefix", "");
 
   const atoms::TCIADataParams  tciaparams{tciaFolder , tciaOutFilePrefix};
 
   unsigned int num1DGaussSubdividedSizeNonLocOperator = 15;
   unsigned int gaussSubdividedCopiesNonLocOperator = 2;
 
-  double gridSizeFD = readParameter<double>(parameterInputFileName, "gridSizeFD", rootCout);
-  unsigned int dimIdPerturbed = readParameter<unsigned int>(parameterInputFileName, "dimIdPerturbed", rootCout);
-  unsigned int atomIdPerturbed = readParameter<unsigned int>(parameterInputFileName, "atomIdPerturbed", rootCout);
+  double gridSizeFD = json.getDouble("Forces/gridSizeFD", 0.0);
+  unsigned int dimIdPerturbed = json.getInt("Forces/dimIdPerturbed", 0);
+  unsigned int atomIdPerturbed = json.getInt("Forces/atomIdPerturbed", 0);
   size_type numDimPerturbed = 1;
   size_type numAtomPerturbed = 1;
 

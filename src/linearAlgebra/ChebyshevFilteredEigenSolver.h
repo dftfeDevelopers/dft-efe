@@ -38,18 +38,12 @@
 #include <memory>
 #include <utils/Profiler.h>
 #include <linearAlgebra/MultivectorScratch.h>
+#include <linearAlgebra/LinearAlgebraTypes.h>
 
 namespace dftefe
 {
   namespace linearAlgebra
   {
-    enum class OrthogonalizationType
-    {
-      CHOLESKY_GRAMSCHMIDT,
-      MULTIPASS_CGS,
-      MULTIPASS_LOWDIN,
-    };
-
     /**
      *@brief A derived class of OperatorContext to encapsulate
      * the action of a discrete operator on vectors, matrices, etc.

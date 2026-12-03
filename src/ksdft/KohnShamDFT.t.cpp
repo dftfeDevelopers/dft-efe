@@ -36,7 +36,7 @@ namespace dftefe
   {
     namespace KohnShamDFTInternal
     {
-      double
+      inline double
       computeEntropicEnergy(const std::vector<double> &partialOccupancies,
                             const double               temperature,
                             const double               spinFactor)
@@ -245,7 +245,7 @@ namespace dftefe
                             multiVectorGuessHost.data());
       }
 
-      std::set<DensityDescrAttr>
+      inline std::set<DensityDescrAttr>
       getDescrAttributes(const std::string &xcType)
       {
         if (xcType.rfind("GGA", 0) == 0)

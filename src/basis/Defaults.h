@@ -110,6 +110,7 @@ namespace dftefe
       //
       static const size_type ENRICHMENT_BATCH_SIZE;
       static const double    ENRICHMENT_ORTHO_COEFF_TOL;
+      static const double ATOM_PARTITION_TOLERANCE;
 
     }; // end of class ECIDefaults
 

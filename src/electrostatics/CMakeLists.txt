@@ -35,6 +35,7 @@ ENDIF()
 
 # Add source files here
 set(DFT-EFE-ELECTROSTATICS-SOURCES
+	PoissonParameters.cpp
 	PoissonLinearSolverFunctionFE.cpp
 	LaplaceOperatorContextFE.cpp
 	PoissonSolverDealiiMatrixFreeFE.cpp

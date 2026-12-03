@@ -58,6 +58,7 @@ namespace dftefe
     const double    PeriodicImageAtomGeneratorDefaults::CUTOFF_TRUNC = 15.0;
     const size_type ECIDefaults::ENRICHMENT_BATCH_SIZE         = 400;
     const double    ECIDefaults::ENRICHMENT_ORTHO_COEFF_TOL    = 1e-8;
+    const double    ECIDefaults::ATOM_PARTITION_TOLERANCE            = 1e-14;
     template <>
     const size_type
       BasisDataStorageDefaults<utils::MemorySpace::HOST>::CELL_BATCH_SIZE = 1;
