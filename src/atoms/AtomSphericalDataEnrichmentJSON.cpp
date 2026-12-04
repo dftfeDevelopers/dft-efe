@@ -24,6 +24,7 @@
  */
 
 #include <atoms/AtomSphericalDataEnrichmentJSON.h>
+#include <atoms/Defaults.h>
 #include <utils/SmearChargePotentialFunction.h>
 #include <utils/Exceptions.h>
 #include <utils/StringOperations.h>
@@ -352,7 +353,7 @@ namespace dftefe
                   for (int n = 0; n < d_occupancies[l].size(); n++)
                     {
                       if (d_occupancies[l][n] >
-                          1e-3) // Change here to control number of eid
+                          AtomSphDataEnrichmentJSONDefaults::OCCUPANCY_TOL)
                         {
                           nlPairs.push_back({n, l});
                           if (d_homoEigenVal < d_eigenValues[l][n])
@@ -564,7 +565,8 @@ namespace dftefe
             {
               for (int j = radialPoints.size() - 1; j > 0; j--)
                 {
-                  if (std::abs(radialValuesVec[i][j]) > 1e-10)
+                  if (std::abs(radialValuesVec[i][j]) >
+                      AtomSphDataEnrichmentJSONDefaults::DENSITY_MAGNITUDE_TOL)
                     {
                       cutOffInfoVec[i].first  = radialPoints[j];
                       cutOffInfoVec[i].second = 1e6;
@@ -608,7 +610,8 @@ namespace dftefe
                 }
               for (int j = radialPoints.size() - 1; j > 0; j--)
                 {
-                  if (std::abs(radialValuesVec[i][j]) > 1e-10)
+                  if (std::abs(radialValuesVec[i][j]) >
+                      AtomSphDataEnrichmentJSONDefaults::VTOTAL_MAGNITUDE_TOL)
                     {
                       cutOffInfoVec[i].first  = radialPoints[j];
                       cutOffInfoVec[i].second = 1e6;
@@ -674,12 +677,16 @@ namespace dftefe
                   for (int j = radialPoints.size() - 2; j > lastTurningPtId;
                        j--)
                     {
-                      if (std::abs(der[j]) > intgl[j] * 5.e-3)
+                      if (std::abs(der[j]) >
+                          intgl[j] * AtomSphDataEnrichmentJSONDefaults::
+                                       ORBITAL_DERIVATIVE_TOL)
                         {
                           cutoffId = j;
                           break;
                         }
-                      if (1 - intgl[j] > 5.e-3)
+                      if (1 - intgl[j] >
+                          AtomSphDataEnrichmentJSONDefaults::
+                            ORBITAL_NORM_TAIL_TOL)
                         {
                           cutoffId1 = j;
                           break;
@@ -701,11 +708,16 @@ namespace dftefe
                   //   }
                   if (d_PSPorAE == "PSP")
                     {
-                      double smoothness = 1. / 3;
-                      if (radialPoints[std::max(cutoffId, cutoffId1)] > 10.0)
+                      double smoothness =
+                        AtomSphDataEnrichmentJSONDefaults::PSP_SMOOTHNESS;
+                      if (radialPoints[std::max(cutoffId, cutoffId1)] >
+                          AtomSphDataEnrichmentJSONDefaults::
+                            MAX_ORBITAL_CUTOFF_RADIUS)
                         {
                           cutOffInfoVec[i].first =
-                            10 * (smoothness / (1 + smoothness));
+                            AtomSphDataEnrichmentJSONDefaults::
+                              MAX_ORBITAL_CUTOFF_RADIUS *
+                            (smoothness / (1 + smoothness));
                         }
                       else
                         {
@@ -717,11 +729,16 @@ namespace dftefe
                     }
                   else if (d_PSPorAE == "AE")
                     {
-                      double smoothness = 1.01;
-                      if (radialPoints[std::max(cutoffId, cutoffId1)] > 10.0)
+                      double smoothness =
+                        AtomSphDataEnrichmentJSONDefaults::AE_SMOOTHNESS;
+                      if (radialPoints[std::max(cutoffId, cutoffId1)] >
+                          AtomSphDataEnrichmentJSONDefaults::
+                            MAX_ORBITAL_CUTOFF_RADIUS)
                         {
                           cutOffInfoVec[i].first =
-                            10 * (smoothness / (1 + smoothness));
+                            AtomSphDataEnrichmentJSONDefaults::
+                              MAX_ORBITAL_CUTOFF_RADIUS *
+                            (smoothness / (1 + smoothness));
                         }
                       else
                         {

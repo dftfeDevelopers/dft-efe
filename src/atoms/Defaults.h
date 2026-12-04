@@ -73,6 +73,50 @@ namespace dftefe
 
     }; // end of class AtomSphDataPSPDefaults
 
+    class AtomSphDataEnrichmentJSONDefaults
+    {
+    public:
+      //
+      // An orbital is taken as an enrichment only above this occupancy
+      //
+      static const double OCCUPANCY_TOL;
+
+      //
+      // The density cuts off at the outermost radius where it still
+      // exceeds this
+      //
+      static const double DENSITY_MAGNITUDE_TOL;
+
+      //
+      // The same for the total potential
+      //
+      static const double VTOTAL_MAGNITUDE_TOL;
+
+      //
+      // The orbital tail is cut where its derivative first exceeds this
+      // fraction of the norm enclosed so far
+      //
+      static const double ORBITAL_DERIVATIVE_TOL;
+
+      //
+      // or, failing that, where this much of the norm still lies outside
+      //
+      static const double ORBITAL_NORM_TAIL_TOL;
+
+      //
+      // The largest cutoff radius an orbital heuristic may return, in bohr
+      //
+      static const double MAX_ORBITAL_CUTOFF_RADIUS;
+
+      //
+      // Smoothness of the heuristic cutoff, one per calculation type
+      //
+      static const double PSP_SMOOTHNESS;
+
+      static const double AE_SMOOTHNESS;
+
+    }; // end of class AtomSphDataEnrichmentJSONDefaults
+
   } // end of namespace atoms
 } // end of namespace dftefe
 #endif // dftefeSphericalDataDefaults_h

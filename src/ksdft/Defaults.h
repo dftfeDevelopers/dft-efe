@@ -187,6 +187,12 @@ namespace dftefe
     {
     public:
       static const atoms::TCIADataParams TCIA_PARAMS;
+
+      //
+      // The largest energy, in Hartree, that the pairs lying beyond the
+      // tabulated range may be dropping between them
+      //
+      static const double TRUNCATION_TOL;
     }; // end of class AtomTCIADataDefaults
 
     class MaxSizeDefaults

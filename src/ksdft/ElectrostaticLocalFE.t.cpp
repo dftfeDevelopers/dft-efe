@@ -2128,11 +2128,10 @@ namespace dftefe
                 masterOfExtended[atomCoordinates.size() + j] = imageIds[j];
             }
 
-          // A pair beyond the tabulated range contributes zero, so an image
-          // envelope wider than the table silently truncates the lattice sum.
-          // Count what falls outside so it cannot pass unnoticed.
+          // A pair beyond the tabulated range contributes zero, which is
+          // right once the table reaches past the integrand's support 
           size_type nTciaPairs = 0, nTciaSkipped = 0;
-          double    rMaxTciaPair = 0.0;
+          double    rMaxTciaPair = 0.0, tciaTruncatedEnergy = 0.0;
 
           for (size_type iAtom = 0; iAtom < atomCoordinates.size(); iAtom++)
             {
@@ -2164,6 +2163,15 @@ namespace dftefe
                         (*tciSpRhoAtPhiAt->getSpline(atomSymbolPair, "S"))(r) *
                         (1 / (ylm00 * ylm00));
                     }
+                  else
+                    {
+                      tciaTruncatedEnergy +=
+                        0.5 *
+                        std::abs((*tciSpRhoAtPhiAt->getSpline(atomSymbolPair,
+                                                              "S"))(
+                          tciSpRhoAtPhiAt->maxRadialGrid())) *
+                        (1 / (ylm00 * ylm00));
+                    }
                   if (r < tciSpRhoAtPhiCorr->maxRadialGrid())
                     {
                       // vext - vsmear
@@ -2173,12 +2181,30 @@ namespace dftefe
                           r) *
                         (1 / (ylm00 * ylm00));
                     }
+                  else
+                    {
+                      tciaTruncatedEnergy +=
+                        0.5 *
+                        std::abs((*tciSpRhoAtPhiCorr->getSpline(atomSymbolPair,
+                                                                "S"))(
+                          tciSpRhoAtPhiCorr->maxRadialGrid())) *
+                        (1 / (ylm00 * ylm00));
+                    }
                   if (r < tciSpBSmearPhiAt->maxRadialGrid())
                     {
                       d_integralPhiAtxbSmear +=
                         0.5 * std::abs(d_atomCharges[iAtom]) *
                         (*tciSpBSmearPhiAt->getSpline(
                           d_atomSymbolVec[jMaster], "S"))(r) *
+                        (1 / (ylm00 * ylm00));
+                    }
+                  else
+                    {
+                      tciaTruncatedEnergy +=
+                        0.5 * std::abs(d_atomCharges[iAtom]) *
+                        std::abs((*tciSpBSmearPhiAt->getSpline(
+                          d_atomSymbolVec[jMaster], "S"))(
+                          tciSpBSmearPhiAt->maxRadialGrid())) *
                         (1 / (ylm00 * ylm00));
                     }
                   if (useEZZCorr)
@@ -2193,29 +2219,46 @@ namespace dftefe
                               "DefaultAtom", "S"))(r) *
                             (1 / (ylm00 * ylm00));
                         }
+                      else
+                        {
+                          tciaTruncatedEnergy +=
+                            0.5 * std::abs(d_atomCharges[iAtom]) *
+                            std::abs(d_atomCharges[jMaster]) *
+                            std::abs(
+                              (*tciSpSumBZZCorrBSmearDiffVZZCorrVSmear
+                                  ->getSpline("DefaultAtom", "S"))(
+                                tciSpSumBZZCorrBSmearDiffVZZCorrVSmear
+                                  ->maxRadialGrid())) *
+                            (1 / (ylm00 * ylm00));
+                        }
                     }
                 }
             }
 
-          d_rootCout << "TCIA pair lattice sum: " << nTciaPairs
+          d_rootCout << "TCIA pair sum: " << nTciaPairs
                      << " pairs, largest separation " << rMaxTciaPair
                      << " bohr, table reaches "
-                     << tciSpRhoAtPhiAt->maxRadialGrid() << " bohr\n";
+                     << tciSpRhoAtPhiAt->maxRadialGrid() << " bohr, "
+                     << nTciaSkipped << " pairs beyond it dropping at most "
+                     << tciaTruncatedEnergy << " Ha\n";
+
+          // std::to_string would round a bound this small to zero
+          std::ostringstream tciaTruncatedEnergyStr;
+          tciaTruncatedEnergyStr << std::scientific << tciaTruncatedEnergy;
 
           utils::throwException<utils::InvalidArgument>(
-            nTciaSkipped == 0,
-            "The TCIA tables do not span the periodic image envelope: " +
+            tciaTruncatedEnergy < TCIADataDefaults::TRUNCATION_TOL,
+            "The TCIA tables stop before their integrands do: the " +
               std::to_string(nTciaSkipped) + " of " +
               std::to_string(nTciaPairs) +
-              " atom pairs lie beyond the tabulated range, where they "
-              "contribute zero instead of their actual value, so the atomic "
-              "lattice sums are truncated. The largest pair separation is " +
-              std::to_string(rMaxTciaPair) +
-              " bohr while the tables reach only " +
+              " atom pairs lying beyond the tabulated range contribute zero "
+              "instead of their actual value, dropping as much as " +
+              tciaTruncatedEnergyStr.str() +
+              " Ha between them. The tables reach " +
               std::to_string(tciSpRhoAtPhiAt->maxRadialGrid()) +
-              " bohr. Regenerate the TCIA data with dMax at least that large, "
-              "or shorten the image envelope by using a shorter ranged atomic "
-              "reference.");
+              " bohr, which is short of where the atomic reference decays "
+              "away. Regenerate the TCIA data with a larger dMax, or use a "
+              "shorter ranged atomic reference.");
         }
 
       d_rootCout << "Atomic Energies delta rho: " << d_intRhoAtPhiAt << "\t"

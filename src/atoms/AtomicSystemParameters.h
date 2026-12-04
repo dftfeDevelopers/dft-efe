@@ -26,6 +26,7 @@
 #include <utils/TypeConfig.h>
 #include <utils/JsonReader.h>
 #include <utils/Point.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -49,12 +50,20 @@ namespace dftefe
       std::string basisDataFile;
       std::string basisDataFileRhoVtot;
       std::string PSPDataFile;
+
+      // The same maps written in the parameter file instead of in a file
+      // of their own, already resolved. Either form may be used for a
+      // given map, never both.
+      std::map<std::string, std::string> enrichmentData;
+      std::map<std::string, std::string> enrichmentDataRhoVtot;
+      std::map<std::string, std::string> pseudopotentialData;
     };
 
     /**
      * @brief Fill @p paramsOut from the "Geometry" and "Atoms" groups. A
-     * path not beginning with a slash resolves against @p baseDirectory,
-     * the directory holding the parameter file.
+     * path not beginning with a slash resolves against the directory the
+     * parameter file names for it, and failing that against
+     * @p baseDirectory, the directory holding the parameter file.
      */
     void
     readAtomicSystemParameters(const utils::JsonReader &json,

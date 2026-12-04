@@ -362,24 +362,19 @@ namespace dftefe
       rootCout << "Number of electrons: " << atomicSystem.getNumElectrons()
                << "\n";
 
-      // the coordinates themselves rather than the file holding them, so
-      // the output says what ran without reaching off this machine
       rootCout << "Number of atoms: "
                << atomicSystem.getAtomCoordinates().size() << "\n";
-      for (size_type i = 0; i < atomicSystem.getAtomCoordinates().size(); i++)
+
+      // one line per species rather than per atom, the coordinates of every
+      // atom being printed later alongside the domain they sit in
+      for (const auto &symbolAndCharge : atomicSystem.getAtomSymbolToCharge())
         {
-          rootCout << "atom " << i << ": " << atomicSystem.getAtomSymbols()[i]
-                   << " (";
-          for (size_type j = 0;
-               j < atomicSystem.getAtomCoordinates()[i].size();
-               j++)
-            rootCout << (j == 0 ? "" : ", ")
-                     << atomicSystem.getAtomCoordinates()[i][j];
-          rootCout << "), charge " << atomicSystem.getAtomCharges()[i];
-          if (!atomicSystem.getAtomMagMoments().empty())
-            rootCout << ", magnetic moment "
-                     << atomicSystem.getAtomMagMoments()[i];
-          rootCout << "\n";
+          size_type nOfThisSymbol = 0;
+          for (size_type i = 0; i < atomicSystem.getAtomSymbols().size(); i++)
+            if (atomicSystem.getAtomSymbols()[i] == symbolAndCharge.first)
+              nOfThisSymbol++;
+          rootCout << symbolAndCharge.first << " : " << nOfThisSymbol
+                   << " atoms, charge " << symbolAndCharge.second << "\n";
         }
 
       for (const auto &symbolAndFile :

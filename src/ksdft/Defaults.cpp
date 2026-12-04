@@ -125,6 +125,7 @@ namespace dftefe
     const double ElectroHamiltonianDefaults::ATOM_PARTITION_TOL_BETA = 1e-6;
 
     const atoms::TCIADataParams TCIADataDefaults::TCIA_PARAMS = {"", ""};
+    const double                TCIADataDefaults::TRUNCATION_TOL = 1e-8;
 
     const size_type MaxSizeDefaults::SIZE_TYPE_MAX =
       std::numeric_limits<size_type>::max();

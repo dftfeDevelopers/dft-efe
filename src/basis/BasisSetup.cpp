@@ -1968,20 +1968,40 @@ namespace dftefe
                                            memorySpace,
                                            dim>>(eciAtImage, d_comm);
 
-                auto storage = std::make_shared<
-                  EFEBDSOnTheFlyComputeDealii<ValueTypeWaveFunctionCoeff,
+                // an adaptive rule differs cell by cell, which only the
+                // general storage class handles
+                std::shared_ptr<
+                  FEBasisDataStorage<ValueTypeWaveFunctionBasis, memorySpace>>
+                  storage = nullptr;
+
+                if (attributes.getQuadratureFamily() ==
+                    quadrature::QuadratureFamily::ADAPTIVE)
+                  storage = std::make_shared<
+                    EFEBasisDataStorageDealii<ValueTypeWaveFunctionCoeff,
                                               ValueTypeWaveFunctionBasis,
                                               memorySpace,
                                               dim>>(
-                  dofHandlerAtImage,
-                  attributes,
-                  storeValuesAndGradient,
-                  BasisDataStorageDefaults<memorySpace>::CELL_BATCH_SIZE,
-                  *d_linAlgOpContext,
-                  getCfeEigenSolveDataStorage("ElectrostaticsHamiltonian"),
-                  true,
-                  false,
-                  d_basisScratchEigenSolve);
+                    dofHandlerAtImage,
+                    attributes,
+                    storeValuesAndGradient,
+                    *d_linAlgOpContext,
+                    getCfeEigenSolveDataStorage("ElectrostaticsHamiltonian"),
+                    d_basisScratchEigenSolve);
+                else
+                  storage = std::make_shared<
+                    EFEBDSOnTheFlyComputeDealii<ValueTypeWaveFunctionCoeff,
+                                                ValueTypeWaveFunctionBasis,
+                                                memorySpace,
+                                                dim>>(
+                    dofHandlerAtImage,
+                    attributes,
+                    storeValuesAndGradient,
+                    BasisDataStorageDefaults<memorySpace>::CELL_BATCH_SIZE,
+                    *d_linAlgOpContext,
+                    getCfeEigenSolveDataStorage("ElectrostaticsHamiltonian"),
+                    true,
+                    false,
+                    d_basisScratchEigenSolve);
 
                 storage->evaluateBasisData(attributes,
                                            container,

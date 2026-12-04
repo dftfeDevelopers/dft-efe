@@ -32,6 +32,15 @@ namespace dftefe
       std::string
       resolvePath(const std::string &path, const std::string &baseDirectory)
       {
+        // a home relative path would otherwise be joined onto the base and
+        // then fail as missing, naming a path nobody wrote
+        utils::throwException(path.empty() || path[0] != '~',
+                              "The path \"" + path +
+                                "\" starts with '~', which is expanded by a "
+                                "shell and not by the parameter file reader. "
+                                "Write the path out, or make it relative to "
+                                "the directory holding the parameter file.");
+
         if (path.empty() || path[0] == '/' || baseDirectory.empty())
           return path;
         return baseDirectory + "/" + path;
@@ -78,6 +87,64 @@ namespace dftefe
                     baseDirectory);
       paramsOut.PSPDataFile =
         resolvePath(json.getString("Atoms/PSPDataFile", ""), baseDirectory);
+
+      // The same maps written out here instead of in a file of their own.
+      // A directory left out means the one holding the parameter file, and
+      // a value beginning with a slash ignores the directory outright.
+      const std::string enrichmentDir =
+        resolvePath(json.getString("Atoms/enrichmentDataDir", ""),
+                    baseDirectory);
+      const std::vector<std::string> &enrichmentSymbols =
+        json.getKeys("Atoms/enrichmentData");
+
+      utils::throwException(
+        enrichmentSymbols.empty() || paramsOut.basisDataFile.empty(),
+        "\"Atoms/enrichmentData\" and \"Atoms/basisDataFile\" both give the "
+        "symbol to enrichment file map. Keep whichever one of them is "
+        "wanted and remove the other.");
+
+      for (size_type i = 0; i < enrichmentSymbols.size(); i++)
+        paramsOut.enrichmentData[enrichmentSymbols[i]] = resolvePath(
+          json.getString("Atoms/enrichmentData/" + enrichmentSymbols[i]),
+          enrichmentDir.empty() ? baseDirectory : enrichmentDir);
+
+      const std::string enrichmentRhoVtotDir =
+        resolvePath(json.getString("Atoms/enrichmentDataRhoVtotDir", ""),
+                    baseDirectory);
+      const std::vector<std::string> &enrichmentRhoVtotSymbols =
+        json.getKeys("Atoms/enrichmentDataRhoVtot");
+
+      utils::throwException(
+        enrichmentRhoVtotSymbols.empty() ||
+          paramsOut.basisDataFileRhoVtot.empty(),
+        "\"Atoms/enrichmentDataRhoVtot\" and \"Atoms/basisDataFileRhoVtot\" "
+        "both give the symbol to rho_at and phi_at file map. Keep whichever "
+        "one of them is wanted and remove the other.");
+
+      for (size_type i = 0; i < enrichmentRhoVtotSymbols.size(); i++)
+        paramsOut.enrichmentDataRhoVtot[enrichmentRhoVtotSymbols[i]] =
+          resolvePath(json.getString("Atoms/enrichmentDataRhoVtot/" +
+                                     enrichmentRhoVtotSymbols[i]),
+                      enrichmentRhoVtotDir.empty() ? baseDirectory :
+                                                     enrichmentRhoVtotDir);
+
+      const std::string pseudopotentialDir =
+        resolvePath(json.getString("Atoms/pseudopotentialDir", ""),
+                    baseDirectory);
+      const std::vector<std::string> &pseudopotentialSymbols =
+        json.getKeys("Atoms/pseudopotentialData");
+
+      utils::throwException(
+        pseudopotentialSymbols.empty() || paramsOut.PSPDataFile.empty(),
+        "\"Atoms/pseudopotentialData\" and \"Atoms/PSPDataFile\" both give "
+        "the symbol to pseudopotential file map. Keep whichever one of them "
+        "is wanted and remove the other.");
+
+      for (size_type i = 0; i < pseudopotentialSymbols.size(); i++)
+        paramsOut.pseudopotentialData[pseudopotentialSymbols[i]] = resolvePath(
+          json.getString("Atoms/pseudopotentialData/" +
+                         pseudopotentialSymbols[i]),
+          pseudopotentialDir.empty() ? baseDirectory : pseudopotentialDir);
     }
 
   } // end of namespace atoms

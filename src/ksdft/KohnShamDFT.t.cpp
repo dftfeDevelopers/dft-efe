@@ -304,26 +304,16 @@ namespace dftefe
                                                         dim> *>(
               &basisDofHandler);
 
-        // A non FE basis carries no triangulation, so the domain is skipped
-        // rather than throwing; the coordinates below are printed regardless.
+        // A non FE basis carries no triangulation, so the periodicity is
+        // skipped rather than throwing; the coordinates below are printed
+        // regardless.
         if (feBDH != nullptr)
           {
             std::shared_ptr<const basis::TriangulationBase> triangulation =
               feBDH->getTriangulation();
-            const std::vector<utils::Point> domainVectors =
-              triangulation->getDomainVectors();
             const std::vector<bool> isPeriodicFlags =
               triangulation->getPeriodicFlags();
 
-            rootCout
-              << "----------Simulation domain bounding vectors----------\n";
-            for (size_type i = 0; i < domainVectors.size(); i++)
-              {
-                rootCout << "v" << i + 1 << " : ";
-                for (size_type j = 0; j < dim; j++)
-                  rootCout << domainVectors[i][j] << " ";
-                rootCout << "\n";
-              }
             rootCout << "periodicity : ";
             for (const bool flag : isPeriodicFlags)
               rootCout << flag << " ";

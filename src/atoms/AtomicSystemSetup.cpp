@@ -87,18 +87,28 @@ namespace dftefe
         d_anyDirectionPeriodic =
           d_anyDirectionPeriodic || params.isPeriodicFlags[i];
 
+      // each map comes either from a file naming it or from the parameter
+      // file itself, the reader having already rejected being given both
       if (!params.basisDataFile.empty())
         readSymbolToFileMap(params.basisDataFile,
                             "Atoms/basisDataFile",
                             d_atomSymbolToBasisFileName);
+      else
+        d_atomSymbolToBasisFileName = params.enrichmentData;
+
       if (!params.basisDataFileRhoVtot.empty())
         readSymbolToFileMap(params.basisDataFileRhoVtot,
                             "Atoms/basisDataFileRhoVtot",
                             d_atomSymbolToBasisFileNameRhoVtot);
+      else
+        d_atomSymbolToBasisFileNameRhoVtot = params.enrichmentDataRhoVtot;
+
       if (!params.PSPDataFile.empty())
         readSymbolToFileMap(params.PSPDataFile,
                             "Atoms/PSPDataFile",
                             d_atomSymbolToPSPFileName);
+      else
+        d_atomSymbolToPSPFileName = params.pseudopotentialData;
 
       std::fstream fstream;
       fstream.open(params.coordinatesFile, std::fstream::in);

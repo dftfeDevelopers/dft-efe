@@ -57,5 +57,22 @@ namespace dftefe
       "core_correction",
       "dij"};
 
+    /**
+     * @brief Setting all the AtomSphDataEnrichmentJSONDefaults
+     */
+    const double AtomSphDataEnrichmentJSONDefaults::OCCUPANCY_TOL = 1e-3;
+    const double AtomSphDataEnrichmentJSONDefaults::DENSITY_MAGNITUDE_TOL =
+      1e-10;
+    const double AtomSphDataEnrichmentJSONDefaults::VTOTAL_MAGNITUDE_TOL =
+      1e-10;
+    const double AtomSphDataEnrichmentJSONDefaults::ORBITAL_DERIVATIVE_TOL =
+      5e-3;
+    const double AtomSphDataEnrichmentJSONDefaults::ORBITAL_NORM_TAIL_TOL =
+      5e-3;
+    const double AtomSphDataEnrichmentJSONDefaults::MAX_ORBITAL_CUTOFF_RADIUS =
+      10.0;
+    const double AtomSphDataEnrichmentJSONDefaults::PSP_SMOOTHNESS = 1. / 3;
+    const double AtomSphDataEnrichmentJSONDefaults::AE_SMOOTHNESS  = 1.01;
+
   } // end of namespace atoms
 } // end of namespace dftefe
