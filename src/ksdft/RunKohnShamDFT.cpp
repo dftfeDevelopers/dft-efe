@@ -34,6 +34,7 @@
 #include <utils/Exceptions.h>
 #include <utils/MPIWrapper.h>
 #include <utils/Profiler.h>
+#include <algorithm>
 #include <complex>
 #include <iostream>
 #include <map>
@@ -361,6 +362,21 @@ namespace dftefe
                                       isPseudopotential);
       rootCout << "Number of electrons: " << atomicSystem.getNumElectrons()
                << "\n";
+
+      // Half the electrons fill the lowest states, so a count at or below
+      // that leaves the smearing nothing to act on; the 20 percent buffer
+      // above it is what the per folder drivers use.
+      if (eigenSolverParams.numWantedEigenvalues <=
+          atomicSystem.getNumElectrons() / 2.0)
+        {
+          eigenSolverParams.numWantedEigenvalues =
+            atomicSystem.getNumElectrons() / 2.0 +
+            std::max(0.2 * (atomicSystem.getNumElectrons() / 2.0), 20.0);
+          rootCout << "  numWantedEigenvalues raised to "
+                   << eigenSolverParams.numWantedEigenvalues
+                   << ", the requested value being at or below half the "
+                      "number of electrons\n";
+        }
 
       rootCout << "Number of atoms: "
                << atomicSystem.getAtomCoordinates().size() << "\n";
