@@ -1,5 +1,6 @@
 #include "ScalarZeroFunctionReal.h"
 #include <utils/TypeConfig.h>
+#include <utils/MemoryManager.h>
 #include <cmath>
 
 namespace dftefe
@@ -26,5 +27,23 @@ namespace dftefe
 
       return returnValue;
     }
+
+    void
+    ScalarZeroFunctionReal::evalHost(size_type     numPoints,
+                                     const double *t,
+                                     double *      q) const
+    {
+      MemoryManager<double, MemorySpace::HOST>::setZero(numPoints, q);
+    }
+
+#ifdef DFTEFE_WITH_DEVICE
+    void
+    ScalarZeroFunctionReal::evalDevice(size_type     numPoints,
+                                       const double *t,
+                                       double *      q) const
+    {
+      MemoryManager<double, MemorySpace::DEVICE>::setZero(numPoints, q);
+    }
+#endif
   } // namespace utils
 } // namespace dftefe

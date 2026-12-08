@@ -871,5 +871,89 @@ namespace dftefe
                                                            context);
     }
 
+
+    // -------------------------------------------------------------------------
+    // copyToBatch — plain MultiVector (no product-space structure, S=1)
+    // -------------------------------------------------------------------------
+    template <typename ValueType1,
+              typename ValueType2,
+              utils::MemorySpace memorySpace>
+    void
+    MultiVectorOps::copyToBatch(
+      const MultiVector<ValueType1, memorySpace> &X,
+      size_type                                   srcStart,
+      size_type                                   numVecBatch,
+      MultiVector<ValueType2, memorySpace> &      Xbatch,
+      LinAlgOpContext<memorySpace> &              context)
+    {
+      // the declared type is the base, so a product space reaches here
+      // whenever the caller holds one through a MultiVector reference
+      const auto *Xps =
+        dynamic_cast<const MultiVectorProductSpace<ValueType1, memorySpace> *>(
+          &X);
+      const size_type numSpaces = (Xps != nullptr) ? Xps->numSpaces() : 1;
+      const size_type numVecPerSp = (Xps != nullptr) ?
+                                      Xps->numVectorsPerSpace() :
+                                      X.getNumberComponents();
+      const size_type vecSize     = X.localSize();
+      multiVectorOpsInternal::
+        copyBatchImpl<ValueType1, ValueType2, memorySpace>(X.data(),
+                                                           numSpaces *
+                                                             numVecPerSp,
+                                                           numVecPerSp,
+                                                           srcStart,
+                                                           Xbatch.data(),
+                                                           numSpaces *
+                                                             numVecBatch,
+                                                           numVecBatch,
+                                                           0,
+                                                           vecSize,
+                                                           numSpaces,
+                                                           numVecBatch,
+                                                           context);
+    }
+
+
+    // -------------------------------------------------------------------------
+    // copyFromBatch — plain MultiVector (no product-space structure, S=1)
+    // -------------------------------------------------------------------------
+    template <typename ValueType1,
+              typename ValueType2,
+              utils::MemorySpace memorySpace>
+    void
+    MultiVectorOps::copyFromBatch(
+      const MultiVector<ValueType1, memorySpace> &Ybatch,
+      size_type                                   dstStart,
+      size_type                                   numVecBatch,
+      MultiVector<ValueType2, memorySpace> &      Y,
+      LinAlgOpContext<memorySpace> &              context)
+    {
+      // the declared type is the base, so a product space reaches here
+      // whenever the caller holds one through a MultiVector reference
+      const auto *Yps =
+        dynamic_cast<const MultiVectorProductSpace<ValueType2, memorySpace> *>(
+          &Y);
+      const size_type numSpaces = (Yps != nullptr) ? Yps->numSpaces() : 1;
+      const size_type numVecPerSp = (Yps != nullptr) ?
+                                      Yps->numVectorsPerSpace() :
+                                      Y.getNumberComponents();
+      const size_type vecSize     = Y.localSize();
+      multiVectorOpsInternal::
+        copyBatchImpl<ValueType1, ValueType2, memorySpace>(Ybatch.data(),
+                                                           numSpaces *
+                                                             numVecBatch,
+                                                           numVecBatch,
+                                                           0,
+                                                           Y.data(),
+                                                           numSpaces *
+                                                             numVecPerSp,
+                                                           numVecPerSp,
+                                                           dstStart,
+                                                           vecSize,
+                                                           numSpaces,
+                                                           numVecBatch,
+                                                           context);
+    }
+
   } // namespace linearAlgebra
 } // namespace dftefe

@@ -1,3 +1,4 @@
+#include <linearAlgebra/MultiVector.h>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/CellMappingBase.h>
@@ -25,6 +26,7 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/fe/mapping_q1.h>
 #include <deal.II/dofs/dof_tools.h>
+#include <utils/MPIWrapper.h>
 
 #include <iostream>
 
@@ -49,31 +51,25 @@ int main()
   std::cout<<" Entering test constraint matrix\n";
   // Set up linAlgcontext
 
-  //dftefe::utils::mpi::MPIComm mpi_communicator = dftefe::utils::mpi::MPICommWorld;
+  // the library needs a communicator even here, so MPI is brought up before
+  // anything that reaches it
+  int mpiInitFlag = 0;
+  dftefe::utils::mpi::MPIInitialized(&mpiInitFlag);
+  if(!mpiInitFlag)
+  {
+    dftefe::utils::mpi::MPIInit(NULL, NULL);
+  }
 
-  // initialize the MPI environment
-  //dftefe::utils::mpi::MPIInit(NULL, NULL);
-
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
     
   // Set up Triangulation
   const unsigned int dim = 3;
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiSerial<dim>>();
-  std::vector<unsigned int>         subdivisions = {5, 5, 5};
+  std::vector<dftefe::size_type>         subdivisions = {5, 5, 5};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
@@ -136,7 +132,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::BasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -156,7 +152,9 @@ int main()
 
   // set up Field
 
-  dftefe::basis::Field<double, dftefe::utils::MemorySpace::HOST> fieldData( basisManager, 1, linAlgOpContext);
+  dftefe::linearAlgebra::MultiVector<double,
+    dftefe::utils::MemorySpace::HOST> fieldData(
+    basisManager->getMPIPatternP2P(), linAlgOpContext, 1, double());
 
 
   //populate the value of the Field
@@ -201,7 +199,8 @@ int main()
 
   fieldData.updateGhostValues();
   // evaluate at the hanging nodes
-  fieldData.applyConstraintsParentToChild();
+  basisManager->getConstraints().distributeParentToChild(
+    fieldData, fieldData.getNumberComponents());
 
 /*
   for (dftefe::size_type iCell = 0; iCell < numLocallyOwnedCells ; iCell++)
@@ -237,7 +236,7 @@ int main()
 
 
   // Interpolate the nodal data to the quad points
-  feBasisOp.interpolate( fieldData, quadValuesContainer);
+  feBasisOp.interpolate( fieldData, *basisManager, quadValuesContainer);
 
 
   const std::vector<dftefe::utils::Point> & locQuadPoints = quadRuleContainer->getRealPoints();
@@ -261,7 +260,14 @@ int main()
     }
 
   std::cout<<" test status = "<<testPass<<"\n";
-  return testPass;
 
-  //dftefe::utils::mpi::MPIFinalize();
+  int mpiFinalFlag = 0;
+  dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
+  if(!mpiFinalFlag)
+  {
+    dftefe::utils::mpi::MPIFinalize();
+  }
+
+  return testPass ? 0 : 1;
+
 }

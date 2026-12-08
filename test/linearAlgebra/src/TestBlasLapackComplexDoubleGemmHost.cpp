@@ -126,19 +126,21 @@ main(int argc, char **argv)
 
   for (auto &i : C) i = 0.0 + 0.0i;
 
+  // gemm is column major only, and row major A with leading dimension An is
+  // column major A^T, so the row major product comes from C^T = B^T A^T
   lda = An, ldb = Bn, ldc = Cn;
 
   gemm<std::complex<double>, std::complex<double>, Device>(
        'N',
        'N',
-       Am,
        Cn,
+       Am,
        An,
        alpha,
-       dA.data(),
-       lda,
        dB.data(),
        ldb,
+       dA.data(),
+       lda,
        beta,
        dC.data(),
        ldc,

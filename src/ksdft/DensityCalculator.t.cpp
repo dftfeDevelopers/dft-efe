@@ -367,11 +367,6 @@ namespace dftefe
                                  occMemspace.data(),
                                  occupationK.data());
 
-          const auto &wavePs = static_cast<
-            const linearAlgebra::MultiVectorProductSpace<ValueTypeBasisCoeff,
-                                                         memorySpace> &>(
-            waveFuncK);
-
           for (size_type cellStartId = 0; cellStartId < d_numLocallyOwnedCells;
                cellStartId += d_cellBlockSize)
             {
@@ -429,7 +424,7 @@ namespace dftefe
 
                   // Spin-aware gather into flat batch buffer
                   linearAlgebra::MultiVectorOps::copyToBatch(
-                    wavePs,
+                    waveFuncK,
                     psiStartId,
                     numPsiInBatch,
                     *psiBatchInterim,

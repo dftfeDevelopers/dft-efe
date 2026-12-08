@@ -197,8 +197,8 @@ namespace dftefe
           const unsigned int lwork = 2 * n - 2;
           int                nTmp  = n;
 
-          std::vector<std::complex<double>> work(lwork);
-          int                               ldaTmp = lda;
+          std::vector<double> work(lwork);
+          int                 ldaTmp = lda;
 
           zsteqr_(&jobz, &nTmp, D, E, Z, &ldaTmp, &work[0], &info);
 
@@ -322,6 +322,9 @@ namespace dftefe
           int       nTmp   = n;
           const int lwork  = 3 * n - 1;
 
+          // ZHEGV takes a real scratch array of length 3n-2 that DSYGV has
+          // no parameter for
+          std::vector<double>               rwork(3 * n - 2);
           std::vector<std::complex<double>> work(lwork);
           zhegv_(&itype,
                  &jobz,
@@ -334,6 +337,7 @@ namespace dftefe
                  w,
                  &work[0],
                  &lwork,
+                 &rwork[0],
                  &info);
           return info;
         }

@@ -41,21 +41,12 @@
 #include <linearAlgebra/BlasLapack.h>
 #include <linearAlgebra/MultiVector.h>
 #include <linearAlgebra/CGLinearSolver.h>
+#include <linearAlgebra/LapackAPIWrapper.h>
 #include <linearAlgebra/LinearSolverFunction.h>
 #include <utils/MPITypes.h>
 #include <utils/RandNumGen.h>
 
 using namespace dftefe;
-
-extern "C" {
-  // LU decomoposition of a general matrix
-  void zgetrf(int* M, int *N, std::complex<double> * A, int* lda, int* IPIV, int* INFO);
-
-  // generate inverse of a matrix given its LU decomposition
-  void zgetri(int* N, std::complex<double> * A, int* lda, int* IPIV, std::complex<double> * WORK, int* lwork, int* INFO);
-  void zheev(char * JOBZ, char * UPLO, int * N, std::complex<double> * A, int * LDA, double * W,
-	     std::complex<double> * WORK, int * LWORK, double * RWORK, int * INFO);
-}
 
 namespace 
 {
@@ -72,30 +63,19 @@ namespace
   void inverse(std::complex<double> * A, int N)
   {
     int *IPIV = new int[N];
-    int LWORK = N*N;
-    std::complex<double> * WORK = new std::complex<double>[LWORK];
-    int INFO;
 
-    zgetrf(&N,&N,A,&N,IPIV,&INFO);
-    zgetri(&N,A,&N,IPIV,WORK,&LWORK,&INFO);
+    linearAlgebra::blasLapack::lapackWrapper::getrf<std::complex<double>>(
+      N, N, A, N, IPIV);
+    linearAlgebra::blasLapack::lapackWrapper::getri<std::complex<double>>(
+      N, A, N, IPIV);
 
     delete[] IPIV;
-    delete[] WORK;
   }
   
   void getEigenvalues(std::complex<double> * A, double * eigs, int N)
   {
-    char jobz = 'N';
-    char uplo = 'U';
-    int lwork = 2*N-1;
-    std::complex<double> * work = new std::complex<double>[lwork];
-    double * rwork = new double[3*N-2];
-    int info;
-
-    zheev(&jobz, &uplo, &N, A, &N, eigs, work, &lwork, rwork, &info); 
-
-    delete work;
-    delete rwork;
+    linearAlgebra::blasLapack::lapackWrapper::heevd<std::complex<double>>(
+      'N', 'U', N, A, N, eigs);
   }
   
   template<typename T>
@@ -196,7 +176,7 @@ namespace
 	       void
 		 apply(linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> &x,
 		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     utils::MemorySpace::HOST> &                        y) const override 
+		     utils::MemorySpace::HOST> &                        y, bool updateGhostX = false, bool updateGhostY = false) const override 
 		 {
 		   using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
 		   y.setValue(ValueType());
@@ -228,7 +208,7 @@ namespace
 	       void
 		 apply(linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> &x,
 		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     utils::MemorySpace::HOST> &                        y) const override 
+		     utils::MemorySpace::HOST> &                        y, bool updateGhostX = false, bool updateGhostY = false) const override 
 		 {
 		   using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
 		   y.setValue(ValueType(0.0));
@@ -257,8 +237,14 @@ namespace
 	       LinearSolverFunctionTest(const std::vector<ValueTypeOperator> & A, const std::vector<ValueType> & b, const unsigned int N, 
 		   std::shared_ptr<linearAlgebra::LinAlgOpContext<utils::MemorySpace::HOST>> laoc ):
 		 d_N(N),
-		 d_x(N, 1, laoc, 0.0),
-		 d_b(N, 1, laoc, 0.0)
+		 d_x(static_cast<dftefe::size_type>(N),
+		     static_cast<dftefe::size_type>(1),
+		     laoc,
+		     ValueType(0.0)),
+		 d_b(static_cast<dftefe::size_type>(N),
+		     static_cast<dftefe::size_type>(1),
+		     laoc,
+		     ValueType(0.0))
 	     {
 	       d_AxContext = std::make_shared<OperatorContextA<ValueTypeOperator, ValueTypeOperand>>(A,N);
 	       std::vector<ValueTypeOperator> diag(N,ValueTypeOperator(0.0));
@@ -394,20 +380,10 @@ int main()
 
   const utils::MemorySpace Host = dftefe::utils::MemorySpace::HOST;
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <Host>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <Host>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <Host>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <Host>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
     <Host>> laoc = 
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <Host>>(blasQueuePtr, lapackQueuePtr);
+    <Host>>();
 
   //
   // create random symmetric positive definite matrix

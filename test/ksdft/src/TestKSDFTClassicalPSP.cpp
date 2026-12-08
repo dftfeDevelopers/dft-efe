@@ -90,20 +90,10 @@ int main()
     int numProcs;
     utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue
-    <Host>> blasQueuePtr = std::make_shared
-      <linearAlgebra::blasLapack::BlasQueue
-        <Host>>(blasQueue);
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue
-    <Host>> lapackQueuePtr = std::make_shared
-      <linearAlgebra::blasLapack::LapackQueue
-        <Host>>(lapackQueue);
   std::shared_ptr<linearAlgebra::LinAlgOpContext
-    <Host>> linAlgOpContext = 
+    <Host>> linAlgOpContext =
     std::make_shared<linearAlgebra::LinAlgOpContext
-    <Host>>(blasQueuePtr, lapackQueuePtr);
+    <Host>>();
 
   // Set up Triangulation
   const unsigned int dim = 3;
@@ -141,7 +131,7 @@ int main()
   // Set up Triangulation
     std::shared_ptr<basis::TriangulationBase> triangulationBase =
         std::make_shared<basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {15, 15, 15};
+  std::vector<dftefe::size_type>    subdivisions = {15, 15, 15};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<utils::Point> domainVectors(dim, utils::Point(dim, 0.0));
 
@@ -280,7 +270,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<basis::FEBasisDataStorage<double, Host>> feBasisData =
     std::make_shared<basis::CFEBasisDataStorageDealii<double, double, Host,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -306,9 +296,7 @@ int main()
             }
           double *b = a.data();
           electronChargeDensity.template 
-            setCellQuadValues<utils::MemorySpace::HOST>(iCell,
-                                                        iComp,
-                                                        b);
+            setCellValues<utils::MemorySpace::HOST>(iCell, b);
         }
     }
 
@@ -368,7 +356,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisDataGLL =
     std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttrGLL, basisAttrMap);
+    (basisDofHandler, quadAttrGLL, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisDataGLL->evaluateBasisData(quadAttrGLL, basisAttrMap);

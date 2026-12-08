@@ -33,6 +33,7 @@
 #include <vector>
 #include <iostream>
 #include <linearAlgebra/OrthonormalizationFunctions.h>
+#include <linearAlgebra/ElpaScalapackManager.h>
 
 #include <utils/TypeConfig.h>
 #include <utils/Exceptions.h>
@@ -66,10 +67,8 @@ int main()
 
   const utils::MemorySpace Host = utils::MemorySpace::HOST;
 
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue<Host>> blasqueue;
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue<Host>> lapackqueue;
   std::shared_ptr<linearAlgebra::LinAlgOpContext<Host>> linAlgOpContext = 
-    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>(blasqueue, lapackqueue);
+    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>();
     
   // initialize the MPI environment
   utils::mpi::MPIInit(NULL, NULL);
@@ -152,10 +151,14 @@ int main()
   dftefe::utils::mpi::MPIBarrier(utils::mpi::MPICommWorld);
   }
   
-  linearAlgebra::MultiVector<ValueType, Host> orthogonalizedX(X, 0.0);
+  linearAlgebra::MultiVector<ValueType, Host> orthogonalizedX(X);
   linearAlgebra::MultiVector<ValueType, Host> X0X0TX(X, 0.0);
 
-  linearAlgebra::OrthonormalizationFunctions<ValueType, ValueType, Host>::CholeskyGramSchmidt(X, orthogonalizedX);
+  linearAlgebra::ElpaScalapackManager elpaScala(utils::mpi::MPICommWorld,
+      numProcs, false, 32, false);
+  linearAlgebra::OrthonormalizationFunctions<ValueType, ValueType, Host>
+    ortho(numVec, elpaScala, mpiPatternP2P, linAlgOpContext, false, nullptr);
+  ortho.CholeskyGramSchmidt(orthogonalizedX);
   utils::MemoryStorage<ValueType, Host> X0TX(numVec*numVec);
 
   orthogonalizedX.updateGhostValues();
@@ -182,9 +185,8 @@ int main()
   linearAlgebra::blasLapack::gemm<ValueType,
           ValueType,
           Host>
-      ( linearAlgebra::blasLapack::Layout::ColMajor,
-        linearAlgebra::blasLapack::Op::NoTrans,
-        linearAlgebra::blasLapack::Op::Trans,
+      ( 'N',
+        'T',
         numVec,
         numVec,
         vecSize,
@@ -227,9 +229,8 @@ int main()
   linearAlgebra::blasLapack::gemm<ValueType,
           ValueType,
           Host>
-      (linearAlgebra::blasLapack::Layout::ColMajor,
-       linearAlgebra::blasLapack::Op::NoTrans,
-       linearAlgebra::blasLapack::Op::NoTrans,
+      ('N',
+       'N',
         numVec,
         vecSize,
         numVec,

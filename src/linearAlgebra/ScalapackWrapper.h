@@ -747,6 +747,12 @@ namespace dftefe
       mutable std::vector<int> iwork;
 
       /**
+       * Real workspace array. Only the complex ScaLAPACK eigensolvers take
+       * one; the real ones carry their scratch in work alone.
+       */
+      mutable std::vector<double> rwork;
+
+      /**
        * Integer array holding pivoting information required
        * by ScaLAPACK's matrix factorization routines.
        */

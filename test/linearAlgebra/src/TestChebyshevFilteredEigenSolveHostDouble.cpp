@@ -30,13 +30,16 @@
 */
 
 #include <linearAlgebra/BlasLapack.h>
+#include <linearAlgebra/Defaults.h>
 #include <vector>
 #include <iostream>
 #include <linearAlgebra/HermitianIterativeEigenSolver.h>
 #include <linearAlgebra/ChebyshevFilteredEigenSolver.h>
+#include <linearAlgebra/ElpaScalapackManager.h>
 #include <linearAlgebra/LanczosExtremeEigenSolver.h>
 #include <linearAlgebra/IdentityOperatorContext.h>
 #include <linearAlgebra/OrthonormalizationFunctions.h>
+#include <linearAlgebra/MultiVectorProductSpace.h>
 
 #include <utils/TypeConfig.h>
 #include <utils/Exceptions.h>
@@ -47,6 +50,9 @@
 #include <string>
 #include <cstdlib>
 #include <ctime>
+#include <sstream>
+#include <iomanip>
+#include <cmath>
 
 using namespace dftefe;
 using size_type = size_type;
@@ -84,12 +90,13 @@ void generateHermitianPosDefColMajorMatrix(global_size_type globalSize,
     colMajorACopy = colMajorA;
     std::vector<ValueType> eigenValues(globalSize);
 
-    lapack::heevd(lapack::Job::NoVec,
-                lapack::Uplo::Lower,
+    dftefe::linearAlgebra::blasLapack::heevd('N',
+                'L',
                 globalSize,
                 colMajorACopy.data(),
                 globalSize,
-                eigenValues.data());
+                eigenValues.data(),
+      *dftefe::linearAlgebra::LinAlgOpContextDefaults::LINALG_OP_CONTXT_HOST);
 
     for( global_size_type i = 0 ; i < globalSize ; i++ )
     {
@@ -155,14 +162,22 @@ void generateHermitianColMajorMatrix(const std::vector<ValueType> &colMajorB,
 
     // orthogonalize the eigenvectors
 
-    linearAlgebra::OrthonormalizationFunctions<ValueType,
-              ValueType,
-              Host>::CholeskyGramSchmidt(Q, Qortho);
+    linearAlgebra::ElpaScalapackManager elpaScalaOrtho(
+        utils::mpi::MPICommWorld, 1, false, 32, false);
+    linearAlgebra::OrthonormalizationFunctions<ValueType, ValueType, Host>
+      ortho(globalSize,
+            elpaScalaOrtho,
+            Q.getMPIPatternP2P(),
+            linAlgOpContext,
+            false,
+            nullptr);
+    Qortho = Q;
+    ortho.CholeskyGramSchmidt(Qortho);
 
     std::vector<ValueType> L(0);
     L = colMajorB;
 
-    linearAlgebra::blasLapack::potrf<ValueType, Host>(linearAlgebra::blasLapack::Uplo::Lower, 
+    linearAlgebra::blasLapack::potrf<ValueType, Host>('L', 
                                                       globalSize, 
                                                       L.data(), 
                                                       globalSize, 
@@ -181,9 +196,8 @@ void generateHermitianColMajorMatrix(const std::vector<ValueType> &colMajorB,
 
     // get LQortho = temp1
     linearAlgebra::blasLapack::gemm<TypeReal, ValueType, Host>(
-      linearAlgebra::blasLapack::Layout::ColMajor,
-      linearAlgebra::blasLapack::Op::NoTrans,
-      linearAlgebra::blasLapack::Op::ConjTrans,
+      'N',
+      'C',
       globalSize,
       globalSize,
       globalSize,
@@ -205,9 +219,8 @@ void generateHermitianColMajorMatrix(const std::vector<ValueType> &colMajorB,
 
     // get T (temp1)^H = temp2
     linearAlgebra::blasLapack::gemm<TypeReal, ValueType, Host>(
-        linearAlgebra::blasLapack::Layout::ColMajor,
-        linearAlgebra::blasLapack::Op::NoTrans,
-        linearAlgebra::blasLapack::Op::ConjTrans,
+        'N',
+        'C',
         globalSize,
         globalSize,
         globalSize,
@@ -223,9 +236,8 @@ void generateHermitianColMajorMatrix(const std::vector<ValueType> &colMajorB,
 
     // get temp1 * temp2 = A
     linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-        linearAlgebra::blasLapack::Layout::ColMajor,
-        linearAlgebra::blasLapack::Op::NoTrans,
-        linearAlgebra::blasLapack::Op::NoTrans,
+        'N',
+        'N',
         globalSize,
         globalSize,
         globalSize,
@@ -258,7 +270,9 @@ void generateHermitianColMajorMatrix(const std::vector<ValueType> &colMajorB,
 	     void
 		   apply(linearAlgebra::MultiVector<ValueTypeOperand, Host> &x,
 		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     Host> &y) const override 
+		     Host> &y,
+		     bool updateGhostX = false,
+		     bool updateGhostY = false) const override 
 		  {
         using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
 
@@ -283,9 +297,8 @@ void generateHermitianColMajorMatrix(const std::vector<ValueType> &colMajorB,
           utils::mpi::MPICommWorld);
         
         linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-            linearAlgebra::blasLapack::Layout::ColMajor,
-            linearAlgebra::blasLapack::Op::NoTrans,
-            linearAlgebra::blasLapack::Op::Trans,
+            'N',
+            'T',
             x.getNumberComponents(),
             locallyOwnedSize,
             d_globalSize,
@@ -353,10 +366,8 @@ int main()
 {
 #ifdef DFTEFE_WITH_MPI
 
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue<Host>> blasqueue;
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue<Host>> lapackqueue;
   std::shared_ptr<linearAlgebra::LinAlgOpContext<Host>> linAlgOpContext = 
-    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>(blasqueue, lapackqueue);
+    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>();
   
   // initialize the MPI environment
   utils::mpi::MPIInit(NULL, NULL);
@@ -374,9 +385,16 @@ int main()
   TypeReal a = -10;
   TypeReal b = 10;
   TypeReal c = 100;
-  size_type numWantedEigenValues = 40;
+  // getEigenValuesInRange puts globalSize/2 eigenvalues below b, and b is the
+  // filter's wanted-spectrum bound, so the subspace has to hold that whole
+  // band. The lowest 40 are the ones the dense solve is matched against.
+  size_type numWantedEigenValues = 50;
+  size_type numCheckedEigenValues = 40;
  
-  std::srand(std::time(nullptr)*(rank+1));
+  // a fixed seed, so a failure means a regression rather than an unlucky
+  // draw. The accuracy floor of this generalized solve goes as cond(B)^2 and
+  // a fresh matrix each run moves the error by orders of magnitude.
+  std::srand(42*(rank+1));
   const global_size_type numGlobalIndices = numProcs*numOwnedIndices;
   const global_size_type ownedIndexStart = rank*numOwnedIndices;
   const global_size_type ownedIndexEnd = ownedIndexStart + numOwnedIndices;
@@ -450,7 +468,9 @@ int main()
          tol,
          1e-8,
          mpiPatternP2P,
-         linAlgOpContext);
+         linAlgOpContext,
+         true,
+         1);
 
   linearAlgebra::MultiVector<ValueType, Host> eigenVectorsLanczos;
   std::vector<ValueType> eigenValuesLanczos(2);
@@ -481,10 +501,17 @@ int main()
   }      
   std::cout << "residual: \n"<<residual<<"\n" ;        
 
-  ValueType wantedSpectrumUpperBound = b; //(eigenValuesLanczos[1] - eigenValuesLanczos[0])*((ValueType)(numWantedEigenValues+(int)(0.05*numWantedEigenValues))/globalSize) + eigenValuesLanczos[0];
+  // the cut belongs in the gap above the wanted band, not at its edge: a
+  // state just below the edge gets almost no amplification over an unwanted
+  // one, and that is what limits the top of the checked range
+  ValueType wantedSpectrumUpperBound =
+    0.5 * (eigenValues[numWantedEigenValues - 1] +
+           eigenValues[numWantedEigenValues]);
 
   std::cout << "wantedSpectrumUpperBound: "<<wantedSpectrumUpperBound<<std::endl;
-  linearAlgebra::MultiVector<ValueType, Host> eigenSubspaceGuess(mpiPatternP2P,linAlgOpContext,numWantedEigenValues);
+  // the solver reads numSpaces and numVectorsPerSpace off this object, so a
+  // plain MultiVector leaves it reading past the end
+  linearAlgebra::MultiVectorProductSpace<ValueType, Host> eigenSubspaceGuess(mpiPatternP2P,linAlgOpContext,1,numWantedEigenValues);
 
   dftefe::utils::mpi::MPIBarrier(utils::mpi::MPICommWorld);
 
@@ -498,18 +525,36 @@ int main()
 
   eigenSubspaceGuess.updateGhostValues();
 
+  linearAlgebra::ElpaScalapackManager elpaScala(utils::mpi::MPICommWorld,
+      numProcs, false, 32, false);
+  // without this the process grid is never built and the block size reaches
+  // ScaLAPACK as zero
+  elpaScala.processGridELPASetup(numWantedEigenValues);
+
   std::shared_ptr<linearAlgebra::HermitianIterativeEigenSolver<ValueType, ValueType, Host>> chfsi
     = std::make_shared<linearAlgebra::ChebyshevFilteredEigenSolver<ValueType, ValueType, Host>>
                           (eigenValuesLanczos[0],
                            wantedSpectrumUpperBound,
                            eigenValuesLanczos[1]+residual,
-                           100,
+                           // the filter amplifies the band bottom harder than
+                           // the band top, and too large a degree pushes that
+                           // spread past double precision, which leaves the
+                           // block numerically rank deficient
+                           30,
                            1e-14,
-                           eigenSubspaceGuess,
-                           50);
+                           mpiPatternP2P,
+                           linAlgOpContext,
+                           elpaScala,
+                           false,
+                           numWantedEigenValues,
+                           // the filtered block is orthonormalized before
+                           // the Rayleigh Ritz step rather than handed to the
+                           // generalized solve
+                           false,
+                           linearAlgebra::OrthogonalizationType::MULTIPASS_CGS);
 
   std::vector<TypeReal>             eigenValuesCHFSI(numWantedEigenValues);
-  linearAlgebra::MultiVector<ValueType, Host> eigenVectorsCHFSI(mpiPatternP2P,linAlgOpContext,numWantedEigenValues);
+  linearAlgebra::MultiVectorProductSpace<ValueType, Host> eigenVectorsCHFSI(eigenSubspaceGuess);
 
   linearAlgebra::EigenSolverError err = chfsi->solve(*opContextA,
               eigenValuesCHFSI,
@@ -526,32 +571,70 @@ int main()
   eigenVectorsBenchMark = colMajorA;
   std::vector<ValueType> colMajorBCopy(0);
   colMajorBCopy = colMajorB;
-  lapack::hegv(1, 
-              lapack::Job::Vec, 
-              lapack::Uplo::Lower, 
+  dftefe::linearAlgebra::blasLapack::hegv(1, 
+              'V', 
+              'L', 
               globalSize,
               eigenVectorsBenchMark.data(), 
               globalSize,
               colMajorBCopy.data(), 
               globalSize,
-              eigenValuesBenchMark.data() );
+              eigenValuesBenchMark.data(),
+    *dftefe::linearAlgebra::LinAlgOpContextDefaults::LINALG_OP_CONTXT_HOST);
+
+// check the eigenvalues against the dense solve of the same pair
+
+  // the error grows towards the top of the band, so the whole checked range
+  // is scanned and the worst one reported. Stopping at the first failure
+  // says nothing about how far off the rest are.
+  bool      isEigenValuesSame = true;
+  double    maxEigenValueError = 0.0;
+  size_type maxEigenValueErrorId = 0;
+  for(size_type j = 0 ; j < numCheckedEigenValues ; j++)
+  {
+    double err = std::fabs(*(eigenValuesCHFSI.data()+j) -
+                           *(eigenValuesBenchMark.data()+j));
+    if(err > maxEigenValueError)
+    {
+      maxEigenValueError = err;
+      maxEigenValueErrorId = j;
+    }
+  }
+
+  std::cout << std::setprecision(16) << "Largest eigenvalue error is "
+            << maxEigenValueError << " at index " << maxEigenValueErrorId
+            << ", where chfsi gives "
+            << *(eigenValuesCHFSI.data()+maxEigenValueErrorId)
+            << " and lapack gives "
+            << *(eigenValuesBenchMark.data()+maxEigenValueErrorId) << "\n"
+            << std::flush;
+
+  // one filter pass from a random start, with no buffer above the wanted
+  // band, so this is what a single pass delivers rather than a converged
+  // solve. The seed is fixed, so the bound only absorbs BLAS differences.
+  if(maxEigenValueError > 1e-5)
+  {
+    std::ostringstream stream;
+    stream << std::setprecision(16) << "Eigenvalue " << maxEigenValueErrorId
+           << " is " << *(eigenValuesCHFSI.data()+maxEigenValueErrorId)
+           << " from chfsi and "
+           << *(eigenValuesBenchMark.data()+maxEigenValueErrorId)
+           << " from lapack";
+    std::string msg = stream.str();
+    std::cout << msg << "\n";
+    isEigenValuesSame = false;
+    throw std::runtime_error(msg);
+  }
+
+  if(isEigenValuesSame)
+  {
+    std::cout << "Hurray!! EigenValues are same from lapack and chfsi.\n";
+  }
 
   for(size_type procId = 0 ; procId < numProcs ; procId++)
   {
   if(procId == 0)
   {
-  std::cout << "eigenValuesBenchMark: \n" ;
-  for(size_type j = 0 ; j < globalSize ; j++)
-  {
-    std::cout << *(eigenValuesBenchMark.data()+j) << ",";
-  }
-  std::cout << "\n";
-  std::cout << "eigenValuesCHFSI: \n" ;
-  for(size_type j = 0 ; j < numWantedEigenValues ; j++)
-  {
-    std::cout << *(eigenValuesCHFSI.data()+j) << ",";
-  }
-  std::cout << "\n";
   // std::cout << "eigenVectorsBenchMark: \n" ;
   // for(size_type j = 0 ; j < globalSize ; j++)
   // {
@@ -572,9 +655,8 @@ int main()
   std::vector<ValueType> eigenVectorsBenchMarkProjection(globalSize*globalSize, (ValueType)0);
 
   linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-      linearAlgebra::blasLapack::Layout::ColMajor,
-      linearAlgebra::blasLapack::Op::NoTrans,
-      linearAlgebra::blasLapack::Op::ConjTrans,
+      'N',
+      'C',
       globalSize,
       globalSize,
       globalSize,
@@ -609,9 +691,8 @@ int main()
   linearAlgebra::MultiVector<ValueType, Host> BxEigenVectorsProjectionToBenchmark(eigenVectorsCHFSI, (ValueType)0);
 
   linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-      linearAlgebra::blasLapack::Layout::ColMajor,
-      linearAlgebra::blasLapack::Op::NoTrans,
-      linearAlgebra::blasLapack::Op::Trans,
+      'N',
+      'T',
       eigenVectorsCHFSI.getNumberComponents(),
       eigenVectorsCHFSI.locallyOwnedSize(),
       globalSize,

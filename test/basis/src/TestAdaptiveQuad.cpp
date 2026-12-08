@@ -30,7 +30,7 @@ main()
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiSerial<3>>();
 
-  std::vector<unsigned int>         subdivisions = {1, 1, 1};
+  std::vector<dftefe::size_type>         subdivisions = {1, 1, 1};
   std::vector<bool>                 isPeriodicFlags(3, false);
   std::vector<dftefe::utils::Point> domainVectors(3,
                                                   dftefe::utils::Point(3, 0.0));

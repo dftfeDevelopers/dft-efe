@@ -299,11 +299,16 @@ namespace dftefe
         chfsiScratch2 = nullptr, chfsiResidualScratch1 = nullptr,
         chfsiResidualScratch2 = nullptr;
 
-      auto *Xps = static_cast<
+      // eigenVectors is declared a MultiVector, so a caller may hand over one
+      // with no product-space structure. That is the S=1 case, and the whole
+      // component count is the single space.
+      auto *Xps = dynamic_cast<
         linearAlgebra::MultiVectorProductSpace<ValueType, memorySpace> *>(
         &eigenVectors);
-      const size_type numSpaces        = Xps->numSpaces();
-      const size_type numVecPerSpace   = Xps->numVectorsPerSpace();
+      const size_type numSpaces = (Xps != nullptr) ? Xps->numSpaces() : 1;
+      const size_type numVecPerSpace = (Xps != nullptr) ?
+                                         Xps->numVectorsPerSpace() :
+                                         eigenVectors.getNumberComponents();
       const size_type eigVecBatchPerSp = d_eigenVecBatchSize / numSpaces;
 
       if (d_scratch)
@@ -334,11 +339,12 @@ namespace dftefe
               //                         iSize * numEigenVectors +
               //                         eigVecStartId);
 
-              MultiVectorOps::copyToBatch(*Xps,
-                                          eigVecStartId,
-                                          numEigVecInBatch,
-                                          *d_XinBatch,
-                                          *eigenVectors.getLinAlgOpContext());
+              MultiVectorOps::copyToBatch(
+                eigenVectors,
+                eigVecStartId,
+                numEigVecInBatch,
+                *d_XinBatch,
+                *eigenVectors.getLinAlgOpContext());
 
               subspaceBatchIn  = d_XinBatch;
               subspaceBatchOut = d_XoutBatch;
@@ -350,11 +356,12 @@ namespace dftefe
             }
           else if (numEigVecInBatch == d_batchSizeSmall)
             {
-              MultiVectorOps::copyToBatch(*Xps,
-                                          eigVecStartId,
-                                          numEigVecInBatch,
-                                          *d_XinBatchSmall,
-                                          *eigenVectors.getLinAlgOpContext());
+              MultiVectorOps::copyToBatch(
+                eigenVectors,
+                eigVecStartId,
+                numEigVecInBatch,
+                *d_XinBatchSmall,
+                *eigenVectors.getLinAlgOpContext());
 
               subspaceBatchIn  = d_XinBatchSmall;
               subspaceBatchOut = d_XoutBatchSmall;
@@ -428,11 +435,12 @@ namespace dftefe
                     ValueType());
                 }
 
-              MultiVectorOps::copyToBatch(*Xps,
-                                          eigVecStartId,
-                                          numEigVecInBatch,
-                                          *d_XinBatchSmall,
-                                          *eigenVectors.getLinAlgOpContext());
+              MultiVectorOps::copyToBatch(
+                eigenVectors,
+                eigVecStartId,
+                numEigVecInBatch,
+                *d_XinBatchSmall,
+                *eigenVectors.getLinAlgOpContext());
 
               subspaceBatchIn  = d_XinBatchSmall;
               subspaceBatchOut = d_XoutBatchSmall;
@@ -477,11 +485,13 @@ namespace dftefe
             d_mpiPatternP2P->mpiCommunicator(),
             "During blocked chebyshev filtering");
 
-          MultiVectorOps::copyFromBatch(*subspaceBatchOut,
-                                        eigVecStartId,
-                                        numEigVecInBatch,
-                                        *Xps,
-                                        *eigenVectors.getLinAlgOpContext());
+
+          MultiVectorOps::copyFromBatch(
+            *subspaceBatchOut,
+            eigVecStartId,
+            numEigVecInBatch,
+            eigenVectors,
+            *eigenVectors.getLinAlgOpContext());
 
           // for (size_type iSize = 0; iSize < eigenVecLocalSize; iSize++)
           //   memoryTransfer.copy(numEigVecInBatch,
@@ -491,6 +501,7 @@ namespace dftefe
           //                       subspaceBatchOut->data() +
           //                         numEigVecInBatch * iSize);
         }
+
 
       if (d_scratch)
         d_scratch->release();
@@ -536,6 +547,7 @@ namespace dftefe
             }
           else if (d_orthoType == OrthogonalizationType::MULTIPASS_CGS)
             {
+
               orthoerr = d_ortho->MultipassCGS(
                 eigenVectors, /*in/out, eigenvector*/
                 linearAlgebra::MultiPassOrthoDefaults::MAX_PASS,

@@ -25,6 +25,7 @@
 #include <linearAlgebra/CGLinearSolver.h>
 #include <ksdft/ElectrostaticLocalFE.h>
 #include <ksdft/KineticFE.h>
+#include <ksdft/RDM1FE.h>
 #include <ksdft/ExchangeCorrelationFE.h>
 
 #include <deal.II/grid/tria.h>
@@ -175,20 +176,10 @@ int main()
     int numProcs;
     dftefe::utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
 
   // Set up Triangulation
   const unsigned int dim = 3;
@@ -210,7 +201,7 @@ int main()
   // Set up Triangulation
     std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
         std::make_shared<dftefe::basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {10, 10 ,10};
+  std::vector<dftefe::size_type>         subdivisions = {10, 10 ,10};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
@@ -219,11 +210,19 @@ int main()
   domainVectors[1][1] = ymax;
   domainVectors[2][2] = zmax;
 
+  // the atoms sit near the origin, so the domain has to be centred there as
+  // the other ksdft tests do, or they fall outside the mesh
+  std::vector<double> origin(0);
+  origin.resize(dim);
+  for(unsigned int i = 0 ; i < dim ; i++)
+    origin[i] = -domainVectors[i][i]*0.5;
+
   // initialize the triangulation
   triangulationBase->initializeTriangulationConstruction();
   triangulationBase->createUniformParallelepiped(subdivisions,
                                                  domainVectors,
                                                  isPeriodicFlags);
+  triangulationBase->shiftTriangulation(dftefe::utils::Point(origin));
     triangulationBase->finalizeTriangulationConstruction();
 
     char* dftefe_path = getenv("DFTEFE_PATH");
@@ -338,7 +337,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -355,7 +354,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisDataGLL =
     std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttrGLL, basisAttrMap);
+    (basisDofHandler, quadAttrGLL, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisDataGLL->evaluateBasisData(quadAttrGLL, basisAttrMap);
@@ -463,7 +462,7 @@ int main()
         quadId = quadId + 1;
       }
       double *b = a.data();
-      quadValuesContainer.setCellQuadValues<dftefe::utils::MemorySpace::HOST> (i, iComp, b);
+      quadValuesContainer.setCellValues<dftefe::utils::MemorySpace::HOST>(i, b);
     }
     }
 
@@ -480,7 +479,8 @@ int main()
                                                     quadValuesContainer,
                                                     dftefe::linearAlgebra::PreconditionerType::JACOBI ,
                                                     linAlgOpContext,
-                                                    50);
+                                                    50,
+                                                    numComponents);
 
     dftefe::linearAlgebra::LinearAlgebraProfiler profiler;
 
@@ -558,7 +558,20 @@ int main()
       potentialFunction = std::make_shared<ScalarSpatialPotentialFunctionReal>(atomCoordinatesVec, rc);
 
     std::vector<double> atomChargesVec(atomCoordinatesVec.size(), 1.0);
-    std::vector<double> smearedChargeRadiusVec(atomCoordinatesVec.size(),rc);
+  // This test is non periodic, so the k-point set is the single Gamma point
+  // the library substitutes for an empty one, and every per-k map hands the
+  // one basis to that single slot.
+  const std::map<dftefe::basis::kpoint::KPointId,
+                 dftefe::basis::kpoint::KPointData> kPoints =
+    dftefe::basis::kpoint::gammaIfEmpty({}, dim);
+
+  const std::map<dftefe::basis::kpoint::KPointId,
+                 std::shared_ptr<const dftefe::basis::FEBasisDataStorage
+                   <double, dftefe::utils::MemorySpace::HOST>>> feBasisDataMap =
+    dftefe::basis::kpoint::sameForEveryKPoint<
+      std::shared_ptr<const dftefe::basis::FEBasisDataStorage
+        <double, dftefe::utils::MemorySpace::HOST>>>(kPoints, feBasisData);
+
 
    dftefe::quadrature::QuadratureValuesContainer<double, dftefe::utils::MemorySpace::HOST> 
       electronChargeDensity(quadRuleContainer, numComponents, 0.0);
@@ -586,12 +599,15 @@ int main()
                                                          dim>>
                                                   (atomCoordinatesVec,
                                                   atomChargesVec,
-                                                  smearedChargeRadiusVec,
+                                                  rc,
                                                   electronChargeDensity,
                                                   basisManager,
                                                   feBasisData,
-                                                  feBasisData,    
-                                                  feBasisData,                                            
+                                                  feBasisData,
+                                                  feBasisData,
+                                                  feBasisData,
+                                                  feBasisData,
+                                                  feBasisDataMap,
                                                   *externalPotentialFunction,
                                                   linAlgOpContext,
                                                   50);
@@ -602,20 +618,6 @@ int main()
 
   std::cout << "energyksdft_analy: " << energyksdft << "\n";
   
-  std::shared_ptr<dftefe::ksdft::KineticFE<double,
-                                                  double,
-                                                  dftefe::utils::MemorySpace::HOST,
-                                                  dim>> 
-                                            hamitonianKin =
-    std::make_shared<dftefe::ksdft::KineticFE<double,
-                                                  double,
-                                                  dftefe::utils::MemorySpace::HOST,
-                                                  dim>>
-                                                  (
-                                                  feBasisData,
-                                                  linAlgOpContext,
-                                                  50);
-
     std::shared_ptr<const dftefe::utils::ScalarSpatialFunctionReal>
       psiFunction = std::make_shared<ScalarSpatialPsiFunctionReal>();
 
@@ -625,9 +627,27 @@ int main()
       <dftefe::basis::FEBasisManager<double, double, dftefe::utils::MemorySpace::HOST,dim>>
         (basisDofHandler, psiFunction);
 
+  const std::map<dftefe::basis::kpoint::KPointId,
+                 std::shared_ptr<const dftefe::basis::FEBasisManager
+                   <double, double, dftefe::utils::MemorySpace::HOST, dim>>> basisManagerPsiMap =
+    dftefe::basis::kpoint::sameForEveryKPoint(kPoints, basisManagerPsi);
+
+  const dftefe::size_type waveFnBatch = 4;
+
+  std::shared_ptr<dftefe::ksdft::KineticFE<double, double, dftefe::utils::MemorySpace::HOST, dim>>
+    hamitonianKin =
+    std::make_shared<dftefe::ksdft::KineticFE<double, double, dftefe::utils::MemorySpace::HOST, dim>>(
+      feBasisDataMap,
+      basisManagerPsiMap,
+      linAlgOpContext,
+      50,
+      waveFnBatch,
+      dftefe::ksdft::SpinMode::Unpolarized,
+      kPoints);
+
     dftefe::size_type numCompPsi = 20;
-    std::shared_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
-    waveFunc = std::make_shared<
+    std::unique_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
+    waveFunc = std::make_unique<
       dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>(
         basisManagerPsi->getMPIPatternP2P(), linAlgOpContext, numCompPsi, 0.0);
 
@@ -662,9 +682,24 @@ int main()
   waveFunc->updateGhostValues();
   basisManagerPsi->getConstraints().distributeParentToChild(*waveFunc, numCompPsi);
 
-    std::vector<double> occupation(numCompPsi,1.0);
+  std::shared_ptr<dftefe::ksdft::RDM1FE<double, double, dftefe::utils::MemorySpace::HOST, dim>> rdm1 =
+    std::make_shared<dftefe::ksdft::RDM1FE<double, double, dftefe::utils::MemorySpace::HOST, dim>>(
+      feBasisDataMap,
+      basisManagerPsiMap,
+      kPoints,
+      linAlgOpContext,
+      comm,
+      50,
+      waveFnBatch);
 
-  hamitonianKin->evalEnergy(occupation, *basisManagerPsi, *waveFunc, 4);
+  auto spec = std::make_unique<dftefe::ksdft::SpectralRep<double, dftefe::utils::MemorySpace::HOST>>();
+  spec->ksOrbs.emplace(kPoints.begin()->first, std::move(waveFunc));
+  spec->occupancies = dftefe::basis::kpoint::sameForEveryKPoint(
+    kPoints, std::vector<double>(numCompPsi, 1.0));
+  spec->nKSOrbs = numCompPsi;
+  rdm1->setSpectral(std::move(spec));
+
+  hamitonianKin->evalEnergy(*rdm1);
 
   std::cout << "kinenergy: "<<hamitonianKin->getEnergy() << "\n";
 
@@ -678,13 +713,14 @@ int main()
                                                   double,
                                                   dftefe::utils::MemorySpace::HOST,
                                                   dim>>
-                                                  (electronChargeDensity,
-                                                  feBasisData,
+                                                  ("GGA-PBE",
+                                                  *rdm1,
                                                   linAlgOpContext,
-                                                  50);
+                                                  50,
+                                                  feBasisDataMap);
 
 
-  hamitonianXC->evalEnergy(comm);
+  hamitonianXC->evalEnergy(*rdm1, comm);
 
   std::cout << hamitonianXC->getEnergy() << "\n";
 

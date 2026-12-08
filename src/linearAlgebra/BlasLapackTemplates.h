@@ -413,7 +413,7 @@ namespace dftefe
               double *              E,
               std::complex<double> *Z,
               const int *           lda,
-              std::complex<double> *work,
+              double *              work,
               int *                 info);
 
       void
@@ -479,6 +479,7 @@ namespace dftefe
              double *              w,
              std::complex<double> *work,
              const int *           lwork,
+             double *              rwork,
              int *                 info);
 
       void

@@ -181,7 +181,7 @@ namespace dftefe
         nspin == 1,
         "The number of spin channels in the JSON data should be one.");
 
-      if (std::find(d_metadataNames.begin(), d_metadataNames.end(), "Z") !=
+      if (std::find(d_metadataNames.begin(), d_metadataNames.end(), "Z") ==
           d_metadataNames.end())
         {
           d_metadataNames.push_back("Z");

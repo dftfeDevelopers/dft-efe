@@ -164,7 +164,8 @@ int main()
   MemoryStorageDoubleHost memStorage1(ownedPlusGhostSize);
   memStorage1.copyFrom<dftefe::utils::MemorySpace::HOST>(dVecStd1.data());
 
-  dftefe::utils::mpi::MPICommunicatorP2P<double,dftefe::utils::MemorySpace::HOST> mpiCommunicatorP2P1(mpiPatternP2PPtr,1);
+  dftefe::utils::mpi::MPICommunicatorP2P<double,dftefe::utils::MemorySpace::HOST> mpiCommunicatorP2P1(mpiPatternP2PPtr,1,
+    []() { return dftefe::utils::defaultStream; });
 
   mpiCommunicatorP2P1.updateGhostValues(memStorage1); 
 
@@ -188,7 +189,8 @@ int main()
   MemoryStorageComplexDoubleHost memStorage2(ownedPlusGhostSize);
   memStorage2.copyFrom<dftefe::utils::MemorySpace::HOST>(dVecStd2.data());
 
-  dftefe::utils::mpi::MPICommunicatorP2P<std::complex<double>,dftefe::utils::MemorySpace::HOST> mpiCommunicatorP2P2(mpiPatternP2PPtr,1);
+  dftefe::utils::mpi::MPICommunicatorP2P<std::complex<double>,dftefe::utils::MemorySpace::HOST> mpiCommunicatorP2P2(mpiPatternP2PPtr,1,
+    []() { return dftefe::utils::defaultStream; });
 
   mpiCommunicatorP2P2.updateGhostValues(memStorage2); 
 
@@ -218,7 +220,8 @@ int main()
   MemoryStorageDoubleHost memStorage3(ownedPlusGhostSizeMultivector);
   memStorage3.copyFrom<dftefe::utils::MemorySpace::HOST>(dVecStd3.data());
 
-  dftefe::utils::mpi::MPICommunicatorP2P<double,dftefe::utils::MemorySpace::HOST> mpiCommunicatorP2P3(mpiPatternP2PPtr,blockSize);
+  dftefe::utils::mpi::MPICommunicatorP2P<double,dftefe::utils::MemorySpace::HOST> mpiCommunicatorP2P3(mpiPatternP2PPtr,blockSize,
+    []() { return dftefe::utils::defaultStream; });
 
   mpiCommunicatorP2P3.updateGhostValues(memStorage3); 
 

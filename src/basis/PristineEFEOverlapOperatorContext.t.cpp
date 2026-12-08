@@ -54,7 +54,7 @@ namespace dftefe
         std::vector<size_type> &dofsInCellVec)
       {
         utils::throwException(
-          memorySpace == utils::MemorySpace::DEVICE,
+          memorySpace != utils::MemorySpace::DEVICE,
           "Make chnages in computeBasisOverlapMatrix for Device in PristineEFEOverlap.");
         std::shared_ptr<const EFEBasisDofHandler<ValueTypeOperand,
                                                  ValueTypeOperator,
@@ -106,10 +106,7 @@ namespace dftefe
         auto      basisOverlapTmpIter = basisOverlapTmp.begin();
         size_type cellIndex           = 0;
 
-        const utils::MemoryStorage<ValueTypeOperator, memorySpace>
-          &basisDataInAllCells = feBasisDataStorage.getBasisDataInAllCells();
-
-        size_type cumulativeQuadPoints = 0, cumulativeDofQuadPointsOffset = 0;
+        size_type cumulativeQuadPoints = 0;
 
         locallyOwnedCellIter = feBDH->beginLocallyOwnedCells();
         for (; locallyOwnedCellIter != feBDH->endLocallyOwnedCells();
@@ -123,8 +120,15 @@ namespace dftefe
               feBasisDataStorage.getQuadratureRuleContainer()->getCellJxW(
                 cellIndex);
 
+            // the EFE storage keeps its classical and enrichment blocks
+            // apart, so a cell's values are copied out rather than indexed
+            // into one flat array
+            const typename BasisDataStorage<ValueTypeOperator,
+                                            memorySpace>::Storage
+              basisDataInCell =
+                feBasisDataStorage.getBasisDataInCell(cellIndex);
             const ValueTypeOperator *cumulativeDofQuadPoints =
-              basisDataInAllCells.data() + cumulativeDofQuadPointsOffset;
+              basisDataInCell.data();
 
             for (size_type iNode = 0; iNode < dofsPerCell; iNode++)
               {
@@ -154,7 +158,6 @@ namespace dftefe
             cumulativeBasisOverlapId += dofsPerCell * dofsPerCell;
             cellIndex++;
             cumulativeQuadPoints += nQuadPointInCell;
-            cumulativeDofQuadPointsOffset += nQuadPointInCell * dofsPerCell;
           }
 
         // the overlap is assembled real; widen once here so that apply never
@@ -199,7 +202,7 @@ namespace dftefe
         std::vector<size_type> &dofsInCellVec)
       {
         utils::throwException(
-          memorySpace == utils::MemorySpace::DEVICE,
+          memorySpace != utils::MemorySpace::DEVICE,
           "Make chnages in computeBasisOverlapMatrix for Device in PristineEFEOverlap.");
         std::shared_ptr<
           const FEBasisDofHandler<ValueTypeOperand, memorySpace, dim>>
@@ -281,11 +284,7 @@ namespace dftefe
 
         const utils::MemoryStorage<ValueTypeOperator, memorySpace> &
           basisDataInAllCellsCFE = cfeBasisDataStorage.getBasisDataInAllCells();
-        const utils::MemoryStorage<ValueTypeOperator, memorySpace> &
-          basisDataInAllCellsEFE = efeBasisDataStorage.getBasisDataInAllCells();
-
-        size_type cumulativeCFEDofQuadPointsOffset = 0,
-                  cumulativeEFEDofQuadPointsOffset = 0;
+        size_type cumulativeCFEDofQuadPointsOffset = 0;
 
         locallyOwnedCellIter = efeBDH->beginLocallyOwnedCells();
         for (; locallyOwnedCellIter != efeBDH->endLocallyOwnedCells();
@@ -309,8 +308,13 @@ namespace dftefe
             const ValueTypeOperator *cumulativeCFEDofQuadPoints =
               basisDataInAllCellsCFE.data() + cumulativeCFEDofQuadPointsOffset;
 
+            // see the single storage overload
+            const typename BasisDataStorage<ValueTypeOperator,
+                                            memorySpace>::Storage
+              basisDataInCellEFE =
+                efeBasisDataStorage.getBasisDataInCell(cellIndex);
             const ValueTypeOperator *cumulativeEFEDofQuadPoints =
-              basisDataInAllCellsEFE.data() + cumulativeEFEDofQuadPointsOffset;
+              basisDataInCellEFE.data();
 
             for (size_type iNode = 0; iNode < dofsPerCell; iNode++)
               {
@@ -359,8 +363,6 @@ namespace dftefe
             if (!isConstantDofsAndQuadPointsInCellCFE)
               cumulativeCFEDofQuadPointsOffset +=
                 nQuadPointInCellCFE * dofsPerCellCFE;
-            cumulativeEFEDofQuadPointsOffset +=
-              nQuadPointInCellEFE * dofsPerCell;
           }
 
         // the overlap is assembled real; widen once here so that apply never

@@ -32,7 +32,7 @@
 #include <basis/CFEOverlapInverseOpContextGLL.h>
 
 using namespace dftefe;
-int main(int argc, char** argv)
+int main()
 {
   std::cout<<" Entering test Affine Const Mem \n";
 
@@ -75,7 +75,10 @@ int main(int argc, char** argv)
                           "dftefe_path does not exist!");
   }
 
-  std::string atomDataFile = argv[1];
+  // nothing ever passed argv[1], so this read null; Si_Cluster.in is the
+  // one input whose columns match the symbol, atomic number, x, y, z read
+  // below
+  std::string atomDataFile = "Si_Cluster.in";
   std::string inputFileName = sourceDir + atomDataFile;
 
   std::cout << "Reading input file: "<<inputFileName<<std::endl;
@@ -162,7 +165,7 @@ int main(int argc, char** argv)
   {
     if(myProcRank == i)
     {
-      std::cout << myProcRank << "," << constraintsLocal.memoryConsumption()/1e6<<"\n";
+      std::cout << myProcRank << "," << constraintsLocal.getAffineConstraints().memory_consumption()/1e6<<"\n";
     }
     std::cout << std::flush;
     dftefe::utils::mpi::MPIBarrier(comm);
@@ -178,7 +181,9 @@ for (int i = 0 ; i < 2 ; i ++)
                                                   
   std::shared_ptr<basis::ConstraintsLocal<double, dftefe::utils::MemorySpace::HOST>>
     constraintsLocal1 = std::make_shared<
-      basis::CFEConstraintsLocalDealii<double, dftefe::utils::MemorySpace::HOST, dim>>(locally_relevant_dofs);
+      basis::CFEConstraintsLocalDealii<double, dftefe::utils::MemorySpace::HOST, dim>>(
+        basisDofHandler->getDoFHandler()->locally_owned_dofs(),
+        locally_relevant_dofs);
 
   std::shared_ptr<const basis::ConstraintsLocal<double, dftefe::utils::MemorySpace::HOST>> 
     constraintsLocalIntrinsic1 = basisDofHandler->getIntrinsicConstraints();
@@ -200,7 +205,7 @@ for (int i = 0 ; i < 2 ; i ++)
   {
     if(myProcRank == i)
     {
-      std::cout << myProcRank << "," << constraintsLocal2.memoryConsumption()/1e6<<"\n";
+      std::cout << myProcRank << "," << constraintsLocal2.getAffineConstraints().memory_consumption()/1e6<<"\n";
     }
     std::cout << std::flush;
     dftefe::utils::mpi::MPIBarrier(comm);

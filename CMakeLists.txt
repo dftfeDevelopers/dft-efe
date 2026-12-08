@@ -84,3 +84,10 @@ if(BUILD_DOCS)
 	endif()
 endif()
 
+
+# Build the test suite
+option(BUILD_TESTS "Build the test suite" OFF)
+if(BUILD_TESTS)
+	enable_testing()
+	add_subdirectory(test)
+endif()

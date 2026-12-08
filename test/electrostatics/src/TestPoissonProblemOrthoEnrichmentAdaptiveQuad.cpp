@@ -1,3 +1,7 @@
+#include <utils/Exceptions.h>
+#include <cmath>
+#include <sstream>
+#include <iomanip>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -130,26 +134,16 @@ int main()
     int numProcs;
     dftefe::utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
 
     // Set up Triangulation
     const unsigned int dim = 3;
     std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiParallel<dim>>(comm);
-    std::vector<unsigned int>         subdivisions = {15, 15, 15};
+    std::vector<dftefe::size_type>         subdivisions = {15, 15, 15};
     std::vector<bool>                 isPeriodicFlags(dim, false);
     std::vector<dftefe::utils::Point> domainVectors(dim,
                                                     dftefe::utils::Point(dim, 0.0));
@@ -159,7 +153,8 @@ int main()
     double zmax = 20.0;
     double rc = 0.5;
     unsigned int numComponents = 1;
-    double hMin = 1e6;
+    // the smeared charge needs the resolution: 1e6 refines nothing
+    double hMin = rc;
     dftefe::size_type maxIter = 2e7;
     double absoluteTol = 1e-10;
     double relativeTol = 1e-12;
@@ -220,17 +215,23 @@ int main()
     std::map<std::string, std::string> atomSymbolToFilename;
     for (auto i:atomSymbolVec )
     {
-        atomSymbolToFilename[i] = sourceDir + i + ".xml";
+        atomSymbolToFilename[i] = sourceDir + i + ".json";
     }
 
-    std::vector<std::string> fieldNames{"vnuclear"};
-    std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
+    std::vector<std::string> fieldNames{"vtotal"};
+    std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" };
+    std::map<std::string, std::string> additionalParams{
+      {"rcsmear", "0.5"},
+      {"vTotCutOffSmoothness", "1.5,1.0"}};
     std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-        std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
+        std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(
+      dftefe::atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
                                                         fieldNames,
-                                                        metadataNames);
+                                                        metadataNames,
+                                                        additionalParams);
 
-    std::string fieldName = "vnuclear";
+    std::string fieldName = "vtotal";
     double atomPartitionTolerance = 1e-6;
 
     int flag = 1;
@@ -288,6 +289,13 @@ int main()
   // 5. Make EFEBasisDataStorage with input as quadratureContainer.
 
   unsigned int feOrder = 3;
+  std::shared_ptr<const dftefe::basis::FEBasisDofHandler
+    <double, dftefe::utils::MemorySpace::HOST, dim>>
+    cfeBasisDofHandlerForECI = std::make_shared<
+    dftefe::basis::CFEBasisDofHandlerDealii
+    <double, dftefe::utils::MemorySpace::HOST, dim>>
+    (triangulationBase, feOrder, comm);
+
   std::shared_ptr<dftefe::basis::EnrichmentClassicalInterfaceSpherical
                           <double,
                                                                        double,
@@ -297,7 +305,7 @@ int main()
                           <double,
                                                                                                                     double,
                                                                                                                     dftefe::utils::MemorySpace::HOST,
-                                                                                                                    dim>>(triangulationBase,
+                                                                                                                    dim>>(cfeBasisDofHandlerForECI,
                           atomSphericalDataContainer,
                           atomPartitionTolerance,
                           atomSymbolVec,
@@ -306,6 +314,13 @@ int main()
                           comm);
 
     // Set up the vector of scalarSpatialRealFunctions for adaptive quadrature
+    // charge per atom from the enrichment data's atomic number,
+    // negated for the electron convention these functions take
+    std::vector<double> atomChargesVec(atomCoordinatesVec.size());
+    for (dftefe::size_type i = 0; i < atomCoordinatesVec.size(); i++)
+      atomChargesVec[i] = (-1.0) * std::stod(
+        atomSphericalDataContainer->getMetadata(atomSymbolVec[i], "Z"));
+
     std::vector<std::shared_ptr<const dftefe::utils::ScalarSpatialFunctionReal>> functionsVec(0);
     unsigned int numfun = 2;
     functionsVec.resize(numfun); // Enrichment Functions
@@ -313,13 +328,18 @@ int main()
     std::vector<double> integralThresholds(numfun);
     for ( unsigned int i=0 ;i < functionsVec.size() ; i++ )
     {
-        functionsVec[i] = std::make_shared<dftefe::atoms::AtomSevereFunction<dim>>(        
-            enrichClassIntfce->getEnrichmentIdsPartition(),
-            atomSphericalDataContainer,
-            atomSymbolVec,
-            atomCoordinatesVec,
-            fieldName,
-            i);
+        functionsVec[i] = std::make_shared<dftefe::atoms::AtomSevereFunction<
+          dftefe::utils::MemorySpace::HOST>>(
+          atomSphericalDataContainer,
+          atomSymbolVec,
+          atomCoordinatesVec,
+          atomChargesVec,
+          rc,
+          (i) == 0 ?
+            dftefe::atoms::AtomSevereFuncType::Atomic::vTotalSq :
+            dftefe::atoms::AtomSevereFuncType::Atomic::gradVTotalSq,
+          1.0,
+          linAlgOpContext.get());
         absoluteTolerances[i] = 1e-4;
         relativeTolerances[i] = 1e-4;
         integralThresholds[i] = 1e-10;
@@ -364,7 +384,7 @@ int main()
 
   dftefe::basis::BasisStorageAttributesBoolMap basisAttrMap;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreValues] = true;
-  basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradient] = false;
+  basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradient] = true;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreHessian] = false;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreOverlap] = false;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradNiGradNj] = false;
@@ -373,14 +393,14 @@ int main()
     // Set up the CFE Basis Data Storage for Overlap Matrix
     std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> cfeBasisDataStorageOverlapMatrix =
       std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double,dftefe::utils::MemorySpace::HOST, dim>>
-      (cfeBasisDofHandler, quadAttrGll, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrGll, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageOverlapMatrix->evaluateBasisData(quadAttrGll, basisAttrMap);
 
     // Set up the CFE Basis Data Storage for Rhs
     std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> cfeBasisDataStorageRhs =
       std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double,dftefe::utils::MemorySpace::HOST, dim>>
-      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageRhs->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
 
@@ -403,7 +423,7 @@ int main()
   // initialize the basis 
   std::shared_ptr<dftefe::basis::FEBasisDofHandler<double, dftefe::utils::MemorySpace::HOST,dim>> basisDofHandler =  
     std::make_shared<dftefe::basis::EFEBasisDofHandlerDealii<double, double,dftefe::utils::MemorySpace::HOST,dim>>(
-      enrichClassIntfce, feOrder, comm);
+      enrichClassIntfce, comm);
 
   std::map<dftefe::global_size_type, dftefe::utils::Point> dofCoords;
   basisDofHandler->getBasisCenters(dofCoords);
@@ -412,7 +432,7 @@ int main()
   std::cout << "Total Number of dofs : " << basisDofHandler->nGlobalNodes() << "\n";
 
     basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreValues] = true;
-    basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradient] = false;
+    basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradient] = true;
     basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreHessian] = false;
     basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreOverlap] = false;
     basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradNiGradNj] = true;
@@ -421,7 +441,7 @@ int main()
     // Set up Adaptive quadrature for EFE Basis Data Storage
     std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::EFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttrAdaptive, basisAttrMap);
+    (basisDofHandler, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
 
     // evaluate basis data
     feBasisData->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
@@ -469,7 +489,7 @@ int main()
         quadId = quadId + 1;
       }
       double *b = a.data();
-      quadValuesContainer.setCellQuadValues<dftefe::utils::MemorySpace::HOST> (i, iComp, b);
+      quadValuesContainer.setCellValues<dftefe::utils::MemorySpace::HOST>(i, b);
     }
   }
 
@@ -486,7 +506,8 @@ int main()
                                                     quadValuesContainer,
                                                     dftefe::linearAlgebra::PreconditionerType::JACOBI ,
                                                     linAlgOpContext,
-                                                    50);
+                                                    50,
+                                                    numComponents);
 
     dftefe::linearAlgebra::LinearAlgebraProfiler profiler;
 
@@ -518,7 +539,7 @@ int main()
         quadId = quadId + 1;
       }
       double *b = a.data();
-      quadValuesContainerAnalytical.setCellQuadValues<dftefe::utils::MemorySpace::HOST> (i, iComp, b);
+      quadValuesContainerAnalytical.setCellValues<dftefe::utils::MemorySpace::HOST>(i, b);
     }
   }
 
@@ -529,7 +550,7 @@ int main()
     auto iterRho = quadValuesContainer.begin();
     dftefe::size_type numQuadraturePoints = quadRuleContainer->nQuadraturePoints(), mpinumQuadraturePoints=0;
     const std::vector<double> JxW = quadRuleContainer->getJxW();
-    std::vector<double> integral(3, 0.0), mpiReducedIntegral(integral.size(), 0.0);
+    std::vector<double> integral(4, 0.0), mpiReducedIntegral(integral.size(), 0.0);
     const std::vector<dftefe::utils::Point> & locQuadPoints = quadRuleContainer->getRealPoints();
     int count = 0;
 
@@ -542,6 +563,7 @@ int main()
         }
         integral[1] += *(i+iterRho) * *(i+iterPotNumeric) * JxW[i] * 0.5/(4*M_PI);
     integral[2] += *(i+iterRho) * JxW[i]/(4*M_PI);
+        integral[3] += std::pow(*(i+iterPotAnalytic),2) * JxW[i];
     }
 
     dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
@@ -571,6 +593,42 @@ int main()
     double analyticalSelfPotantial = 0.5 * (Ig - vg0);
     
     std::cout << "\n The self energy: "<< analyticalSelfPotantial << " Difference in self energy wrt analytical: " << (mpiReducedIntegral[1] + analyticalSelfPotantial) << "\n";
+
+    // both checks are relative: an absolute error means nothing without
+    // the size of the quantity it is measured against
+    double relativeL2Error =
+      std::sqrt(mpiReducedIntegral[0] / mpiReducedIntegral[3]);
+    double relativeSelfEnergyError =
+      std::abs(mpiReducedIntegral[1] + analyticalSelfPotantial) /
+      std::abs(analyticalSelfPotantial);
+    std::cout << std::setprecision(16)
+              << "Relative L2 error of potential: " << relativeL2Error
+              << ", relative self energy error: "
+              << relativeSelfEnergyError << "\n" << std::flush;
+
+    // the smeared charge integrates to exactly 1 per atom, which makes
+    // this the one check here with an independently known answer
+    double chargeError = std::abs(mpiReducedIntegral[2] - 1.0);
+    std::ostringstream chargeErrorMsg;
+    chargeErrorMsg << std::setprecision(16)
+      << "The smeared charge does not integrate to 1. It comes to "
+      << mpiReducedIntegral[2];
+    dftefe::utils::throwException(chargeError < 1e-3,
+                                  chargeErrorMsg.str());
+
+    std::ostringstream relativeL2ErrorMsg;
+    relativeL2ErrorMsg << std::setprecision(16)
+      << "The enriched Poisson solution does not match the analytic "
+      << "potential. Relative L2 error is " << relativeL2Error;
+    dftefe::utils::throwException(relativeL2Error < 1e-3,
+                                  relativeL2ErrorMsg.str());
+
+    std::ostringstream relativeSelfEnergyErrorMsg;
+    relativeSelfEnergyErrorMsg << std::setprecision(16)
+      << "The self energy does not match the analytic value. Relative "
+      << "error is " << relativeSelfEnergyError;
+    dftefe::utils::throwException(relativeSelfEnergyError < 1e-3,
+                                  relativeSelfEnergyErrorMsg.str());
 
     int mpiFinalFlag = 0;
     dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);

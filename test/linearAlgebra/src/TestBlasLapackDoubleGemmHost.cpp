@@ -79,21 +79,10 @@ main(int argc, char **argv)
 
  //BlasQueue<Host> queue;
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<BlasQueue
-    <Host>> blasQueuePtr = std::make_shared
-      <BlasQueue
-        <Host>>(blasQueue);
-  std::shared_ptr<LapackQueue
-    <Host>> lapackQueuePtr = std::make_shared
-      <LapackQueue
-        <Host>>(lapackQueue);
-  dftefe::linearAlgebra::LinAlgOpContext<Host> laoc(blasQueuePtr, lapackQueuePtr);
+  dftefe::linearAlgebra::LinAlgOpContext<Host> laoc;
 
- gemm<double, double, Host>(Layout::ColMajor,
-      Op::NoTrans,
-      Op::NoTrans,
+ gemm<double, double, Host>('N',
+      'N',
       Am,
       Cn,
       An,
@@ -157,17 +146,19 @@ main(int argc, char **argv)
 
  lda = An, ldb = Bn, ldc = Cn;
 
- gemm<double, double, Host>(Layout::RowMajor,
-      Op::NoTrans,
-      Op::NoTrans,
-      Am,
+ // gemm is column major only now that Layout is gone, and a row major
+ // C = A*B is the column major C^T = B^T*A^T, which is the same call with
+ // the operands swapped and m and n exchanged.
+ gemm<double, double, Host>('N',
+      'N',
       Cn,
+      Am,
       An,
       alpha,
-      rowMajA.data(),
-      lda,
       rowMajB.data(),
       ldb,
+      rowMajA.data(),
+      lda,
       beta,
       C.data(),
       ldc,

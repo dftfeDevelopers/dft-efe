@@ -121,6 +121,7 @@ namespace dftefe
     {
       paramsOut.computeForces = json.getBool("Output/computeForces", false);
       paramsOut.computeStress = json.getBool("Output/computeStress", false);
+      paramsOut.writeSummary = json.getBool("Output/writeSummary", false);
 
       utils::throwException(!paramsOut.computeForces,
                             "\"Output/computeForces\" is not implemented. "

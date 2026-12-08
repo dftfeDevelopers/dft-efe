@@ -15,6 +15,17 @@ namespace dftefe
       operator()(const utils::Point &point) const override;
       std::vector<double>
       operator()(const std::vector<utils::Point> &points) const override;
+
+    protected:
+      void
+      evalHost(size_type numPoints, const double *t, double *q) const override;
+
+#ifdef DFTEFE_WITH_DEVICE
+      void
+      evalDevice(size_type     numPoints,
+                 const double *t,
+                 double *      q) const override;
+#endif
     };
 
   } // namespace utils

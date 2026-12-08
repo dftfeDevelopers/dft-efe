@@ -10,6 +10,9 @@
 #include <quadrature/QuadratureRuleContainer.h>
 #include <quadrature/Integrate.h>
 #include <utils/Point.h>
+#include <utils/Exceptions.h>
+#include <cmath>
+#include <sstream>
 #include <utils/TypeConfig.h>
 #include <utils/Function.h>
 #include <utils/ScalarSpatialFunction.h>
@@ -45,7 +48,7 @@ main()
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiSerial<3>>();
 
-  std::vector<unsigned int>         subdivisions = {5, 5, 5};
+  std::vector<dftefe::size_type>    subdivisions = {5, 5, 5};
   std::vector<bool>                 isPeriodicFlags(3, false);
   std::vector<dftefe::utils::Point> domainVectors(3,
       dftefe::utils::Point(3, 0.0));
@@ -163,6 +166,37 @@ main()
   
   int rank;
   dftefe::utils::mpi::MPICommRank(mpi_communicator, &rank);
+  // exp(-100|x|) over the unit cube centred on the origin, so the exact
+  // value is 2(1-e^-50)/100
+  const double exactIntegral = 0.02;
+  double relativeError = std::abs(mpiReducedIntegral - exactIntegral) /
+                         std::abs(exactIntegral);
+  double relativeErrorReference =
+    std::abs(mpiReducedIntegralReference - exactIntegral) /
+    std::abs(exactIntegral);
+  std::cout << std::setprecision(16) << "Gauss iterated integral is "
+            << mpiReducedIntegral << ", adaptive is "
+            << mpiReducedIntegralReference << ", exact is " << exactIntegral
+            << ", relative errors are " << relativeError << " and "
+            << relativeErrorReference << "\n" << std::flush;
+
+  // empirical: the adaptive reference reaches about 2e-7 on the sharply
+  // peaked integrand, so the constructor tolerance is a per cell refinement
+  // criterion rather than a bound on the global error
+  std::ostringstream relativeErrorMsg;
+  relativeErrorMsg << std::setprecision(16)
+    << "The Gauss iterated quadrature does not match the analytic integral. "
+    << "Relative error is " << relativeError;
+  dftefe::utils::throwException(relativeError < 1e-6,
+                                relativeErrorMsg.str());
+
+  std::ostringstream relativeErrorReferenceMsg;
+  relativeErrorReferenceMsg << std::setprecision(16)
+    << "The adaptive quadrature does not match the analytic integral. "
+    << "Relative error is " << relativeErrorReference;
+  dftefe::utils::throwException(relativeErrorReference < 1e-6,
+                                relativeErrorReferenceMsg.str());
+
   if(rank == 0)
   {
     std::ofstream out;

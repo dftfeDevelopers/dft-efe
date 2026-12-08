@@ -879,14 +879,20 @@ namespace dftefe
                 *spectral.ksOrbs.at(d_kPointIds[iKPtLocal]);
               const RealType kWeight = (RealType)d_kPointWeights[iKPtLocal];
 
+              // the orbitals are declared a MultiVector, so a caller may hand
+              // over one with no product-space structure. That is the S=1
+              // case, and the whole component count is the single space.
               const linearAlgebra::MultiVectorProductSpace<ValueTypeWaveFnCoeff,
                                                            memorySpace> *Xps =
-                static_cast<const linearAlgebra::MultiVectorProductSpace<
+                dynamic_cast<const linearAlgebra::MultiVectorProductSpace<
                   ValueTypeWaveFnCoeff,
                   memorySpace> *>(&waveFuncK);
 
-              const size_type numSpaces      = Xps->numSpaces();
-              const size_type numVecPerSpace = Xps->numVectorsPerSpace();
+              const size_type numSpaces =
+                (Xps != nullptr) ? Xps->numSpaces() : 1;
+              const size_type numVecPerSpace =
+                (Xps != nullptr) ? Xps->numVectorsPerSpace() :
+                                   waveFuncK.getNumberComponents();
               const size_type batchPerSpin   = d_maxWaveFnBlock / numSpaces;
 
               if (d_mpiPatternP2P == nullptr ||
@@ -959,7 +965,7 @@ namespace dftefe
                   if (numPsiInBatch < batchPerSpin)
                     {
                       linearAlgebra::MultiVectorOps::copyToBatch(
-                        *Xps,
+                        waveFuncK,
                         psiStartId,
                         numPsiInBatch,
                         *d_psiBatchSmall,
@@ -979,7 +985,7 @@ namespace dftefe
                   else
                     {
                       linearAlgebra::MultiVectorOps::copyToBatch(
-                        *Xps,
+                        waveFuncK,
                         psiStartId,
                         numPsiInBatch,
                         *d_psiBatch,

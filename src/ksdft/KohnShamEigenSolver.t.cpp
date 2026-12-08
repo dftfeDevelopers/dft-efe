@@ -607,11 +607,16 @@ namespace dftefe
 
       const size_type eigenVecBatchSize = d_S * d_waveFunctionBatchSize;
 
-      auto *Xps = static_cast<
+      // kohnShamWaveFunctions is declared a MultiVector, so a caller may hand
+      // over one with no product-space structure. That is the S=1 case, and
+      // the whole component count is the single space.
+      auto *Xps = dynamic_cast<
         const linearAlgebra::MultiVectorProductSpace<ValueType, memorySpace> *>(
         &kohnShamWaveFunctions);
-      const size_type numSpaces        = Xps->numSpaces();
-      const size_type numVecPerSpace   = Xps->numVectorsPerSpace();
+      const size_type numSpaces = (Xps != nullptr) ? Xps->numSpaces() : 1;
+      const size_type numVecPerSpace =
+        (Xps != nullptr) ? Xps->numVectorsPerSpace() :
+                           kohnShamWaveFunctions.getNumberComponents();
       const size_type eigVecBatchPerSp = eigenVecBatchSize / numSpaces;
 
       if (d_scratch)
@@ -628,7 +633,7 @@ namespace dftefe
           if (numEigVecInBatch == eigVecBatchPerSp)
             {
               linearAlgebra::MultiVectorOps::copyToBatch(
-                *Xps,
+                kohnShamWaveFunctions,
                 waveFnStartId,
                 numEigVecInBatch,
                 *d_waveFnBatch,
@@ -641,7 +646,7 @@ namespace dftefe
           else if (numEigVecInBatch == d_batchSizeSmall)
             {
               linearAlgebra::MultiVectorOps::copyToBatch(
-                *Xps,
+                kohnShamWaveFunctions,
                 waveFnStartId,
                 numEigVecInBatch,
                 *d_waveFnBatchSmall,
@@ -695,7 +700,7 @@ namespace dftefe
                 ValueType());
 
               linearAlgebra::MultiVectorOps::copyToBatch(
-                *Xps,
+                kohnShamWaveFunctions,
                 waveFnStartId,
                 numEigVecInBatch,
                 *d_waveFnBatchSmall,

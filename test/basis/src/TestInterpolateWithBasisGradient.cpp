@@ -25,6 +25,7 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/fe/mapping_q1.h>
 #include <deal.II/dofs/dof_tools.h>
+#include <utils/MPIWrapper.h>
 
 #include <iostream>
 
@@ -77,26 +78,25 @@ int main()
 
   std::cout<<" Entering test Interpolate with basis gradient.\n";
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
+  // the library needs a communicator even here, so MPI is brought up before
+  // anything that reaches it
+  int mpiInitFlag = 0;
+  dftefe::utils::mpi::MPIInitialized(&mpiInitFlag);
+  if(!mpiInitFlag)
+  {
+    dftefe::utils::mpi::MPIInit(NULL, NULL);
+  }
+
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
     
   // Set up Triangulation
   const unsigned int dim = 3;
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiSerial<dim>>();
-  std::vector<unsigned int>         subdivisions = {5, 5, 5};
+  std::vector<dftefe::size_type>         subdivisions = {5, 5, 5};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
@@ -160,7 +160,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::BasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -244,16 +244,18 @@ int main()
             analyticValue1 = interpolatePolynomialGradient1( xLoc, yLoc, zLoc, xmax, ymax, zmax);
             analyticValue2.resize(dim);
             analyticValue2 = interpolatePolynomialGradient2( xLoc, yLoc, zLoc, xmax, ymax, zmax);
+          // the gradient runs component fastest, then dimension, then
+          // quadrature point
           for(unsigned int iDim = 0 ; iDim < dim ; iDim++ )
           {
-            if ( std::abs(values[iDim * numComponents * cellQuadPoints.size() + 0 * cellQuadPoints.size()  + iQuad] - analyticValue1[iDim]) > 1e-8 )
+            if ( std::abs(values[(iQuad * dim + iDim) * numComponents + 0] - analyticValue1[iDim]) > 1e-8 )
             {
-              std::cout << " Component = 0 Dim = "<<iDim<<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue1[iDim]<<" interValue = "<<values[iDim * numComponents * cellQuadPoints.size() + 0 * cellQuadPoints.size()  + iQuad]<<"\n";
+              std::cout << " Component = 0 Dim = "<<iDim<<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue1[iDim]<<" interValue = "<<values[(iQuad * dim + iDim) * numComponents + 0]<<"\n";
               testPass = false;
             }
-            if ( std::abs(values[iDim * numComponents * cellQuadPoints.size() + 1 * cellQuadPoints.size()  + iQuad] - analyticValue2[iDim]) > 1e-8 )
+            if ( std::abs(values[(iQuad * dim + iDim) * numComponents + 1] - analyticValue2[iDim]) > 1e-8 )
             {
-              std::cout << " Component = 1 Dim = "<<iDim<<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue2[iDim]<<" interValue = "<<values[iDim * numComponents * cellQuadPoints.size() + 1 * cellQuadPoints.size()  + iQuad]<<"\n";
+              std::cout << " Component = 1 Dim = "<<iDim<<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue2[iDim]<<" interValue = "<<values[(iQuad * dim + iDim) * numComponents + 1]<<"\n";
               testPass = false;
             }
           }
@@ -261,5 +263,13 @@ int main()
     }
           
   std::cout<<" test status = "<<testPass<<"\n";
-  return testPass;
+
+  int mpiFinalFlag = 0;
+  dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
+  if(!mpiFinalFlag)
+  {
+    dftefe::utils::mpi::MPIFinalize();
+  }
+
+  return testPass ? 0 : 1;
 }

@@ -250,7 +250,15 @@ int main()
         *std::max_element(ownedEndIdInProcs.begin(), ownedEndIdInProcs.end());
     const size_type numOwnedIndices = ownedIndexEnd - ownedIndexStart;
 
-    const size_type numGhostIndices = (numProcs==1)? 0:std::rand()%maxNumGhostIndices;
+    // Every rank can draw a zero owned range here, which leaves no global
+    // index to pick a ghost from, and one rank can own all of them, which
+    // leaves no index it does not already own. getAGhostIndex divides by the
+    // count in the first case and never terminates in the second.
+    const bool noGhostsPossible =
+        (numGlobalIndices == 0) ||
+        (ownedIndexStart == 0 && ownedIndexEnd == numGlobalIndices);
+    const size_type numGhostIndices =
+        (numProcs==1 || noGhostsPossible)? 0:std::rand()%maxNumGhostIndices;
     std::set<global_size_type> ghostIndicesSet;
     std::map<size_type, std::vector<size_type>> procIdToLocalGhostIndices; 
     for(unsigned int iProc = 0; iProc < numProcs; ++iProc)

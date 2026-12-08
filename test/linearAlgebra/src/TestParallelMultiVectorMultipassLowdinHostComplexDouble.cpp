@@ -30,9 +30,11 @@
 */
 
 #include <linearAlgebra/BlasLapack.h>
+#include <linearAlgebra/Defaults.h>
 #include <vector>
 #include <iostream>
 #include <linearAlgebra/OrthonormalizationFunctions.h>
+#include <linearAlgebra/ElpaScalapackManager.h>
 
 #include <utils/TypeConfig.h>
 #include <utils/Exceptions.h>
@@ -90,12 +92,13 @@ void generateHermitianPosDefColMajorMatrix(std::vector<ValueType> &colMajorA, gl
     colMajorACopy = colMajorA;
     std::vector<TypeReal> eigenValues(globalSize);
 
-    lapack::heevd(lapack::Job::NoVec,
-                lapack::Uplo::Lower,
+    dftefe::linearAlgebra::blasLapack::heevd('N',
+                'L',
                 globalSize,
                 colMajorACopy.data(),
                 globalSize,
-                eigenValues.data());
+                eigenValues.data(),
+      *dftefe::linearAlgebra::LinAlgOpContextDefaults::LINALG_OP_CONTXT_HOST);
 
     for( global_size_type i = 0 ; i < globalSize ; i++ )
     {
@@ -133,7 +136,9 @@ void generateHermitianPosDefColMajorMatrix(std::vector<ValueType> &colMajorA, gl
 	     void
 		   apply(linearAlgebra::MultiVector<ValueTypeOperand, Host> &x,
 		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     Host> &y) const override 
+		     Host> &y,
+		     bool updateGhostX = false,
+		     bool updateGhostY = false) const override 
 		  {
         using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
 
@@ -158,9 +163,8 @@ void generateHermitianPosDefColMajorMatrix(std::vector<ValueType> &colMajorA, gl
           utils::mpi::MPICommWorld);
         
         linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-            linearAlgebra::blasLapack::Layout::ColMajor,
-            linearAlgebra::blasLapack::Op::NoTrans,
-            linearAlgebra::blasLapack::Op::Trans,
+            'N',
+            'T',
             x.getNumberComponents(),
             locallyOwnedSize,
             d_globalSize,
@@ -186,10 +190,8 @@ int main()
 {
 #ifdef DFTEFE_WITH_MPI
 
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue<Host>> blasqueue;
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue<Host>> lapackqueue;
   std::shared_ptr<linearAlgebra::LinAlgOpContext<Host>> linAlgOpContext = 
-    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>(blasqueue, lapackqueue);
+    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>();
   
   // initialize the MPI environment
   utils::mpi::MPIInit(NULL, NULL);
@@ -290,7 +292,11 @@ int main()
   linearAlgebra::MultiVector<ValueType, Host> copyX(X, 0.0);
 
   copyX = X;
-  linearAlgebra::OrthonormalizationFunctions<ValueType, ValueType, Host>::MultipassLowdin(
+  linearAlgebra::ElpaScalapackManager elpaScala(utils::mpi::MPICommWorld,
+      numProcs, false, 32, false);
+  linearAlgebra::OrthonormalizationFunctions<ValueType, ValueType, Host>
+    ortho(numVec, elpaScala, mpiPatternP2P, linAlgOpContext, false, nullptr);
+  ortho.MultipassLowdin(
                       copyX,
                       3,
                       1e-3,
@@ -325,9 +331,8 @@ int main()
   linearAlgebra::blasLapack::gemm<ValueType,
           ValueType,
           Host>
-      ( linearAlgebra::blasLapack::Layout::ColMajor,
-        linearAlgebra::blasLapack::Op::NoTrans,
-        linearAlgebra::blasLapack::Op::ConjTrans,
+      ( 'N',
+        'C',
         numVec,
         numVec,
         vecSize,
@@ -359,9 +364,8 @@ int main()
   linearAlgebra::blasLapack::gemm<ValueType,
           ValueType,
           Host>
-      (linearAlgebra::blasLapack::Layout::ColMajor,
-       linearAlgebra::blasLapack::Op::NoTrans,
-       linearAlgebra::blasLapack::Op::NoTrans,
+      ('N',
+       'N',
         numVec,
         vecSize,
         numVec,

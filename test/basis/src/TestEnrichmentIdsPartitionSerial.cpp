@@ -72,7 +72,7 @@ int main()
     // Set up Triangulation
     std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
         std::make_shared<dftefe::basis::TriangulationDealiiSerial<dim>>();
-    std::vector<unsigned int>         subdivisions = {5, 5, 5};
+    std::vector<dftefe::size_type>         subdivisions = {5, 5, 5};
     std::vector<bool>                 isPeriodicFlags(dim, false);
     std::vector<dftefe::utils::Point> domainVectors(dim, dftefe::utils::Point(dim, 0.));
 
@@ -142,7 +142,7 @@ int main()
     std::map<std::string, std::string> atomSymbolToFilename;
     for (auto i:atomSymbol )
     {
-        atomSymbolToFilename[i] = i+".xml";
+        atomSymbolToFilename[i] = i+".json";
     }
         
     // assume the tolerance value
@@ -152,10 +152,12 @@ int main()
 
     // Create the AtomSphericaldataContainer object
 
-    std::vector<std::string> fieldNames{ "density", "vhartree", "vnuclear", "vtotal", "orbital" };
-    std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
+    std::vector<std::string> fieldNames{ "density" };
+    std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" };
     std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-        std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
+        std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(
+      dftefe::atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
                                                         fieldNames,
                                                         metadataNames);
     
@@ -179,6 +181,8 @@ int main()
                                                         minbound,  
                                                         maxbound,
                                                         0,
+                                                        domainVectors,
+                                                        isPeriodicFlags,
                                                         cellVerticesVector,
                                                         mpi_communicator);    
 

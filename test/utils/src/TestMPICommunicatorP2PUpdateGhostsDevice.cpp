@@ -175,7 +175,8 @@ main()
   memStorage1.copyFrom<dftefe::utils::MemorySpace::HOST>(dVecStd1.data());
 
   dftefe::utils::mpi::MPICommunicatorP2P<double, dftefe::utils::MemorySpace::DEVICE>
-    mpiCommunicatorP2P1(mpiPatternP2PPtr, 1);
+    mpiCommunicatorP2P1(mpiPatternP2PPtr, 1,
+    []() { return dftefe::utils::defaultStream; });
 
   mpiCommunicatorP2P1.updateGhostValues(memStorage1);
 
@@ -209,7 +210,8 @@ main()
   memStorage2.copyFrom<dftefe::utils::MemorySpace::HOST>(dVecStd2.data());
 
   dftefe::utils::MPICommunicatorP2P<std::complex<double>,dftefe::utils::MemorySpace::DEVICE>
-  mpiCommunicatorP2P2(mpiPatternP2PPtr,1);
+  mpiCommunicatorP2P2(mpiPatternP2PPtr,1,
+    []() { return dftefe::utils::defaultStream; });
 
   mpiCommunicatorP2P2.updateGhostValues(memStorage2);
 
@@ -247,7 +249,8 @@ main()
   memStorage3.copyFrom<dftefe::utils::MemorySpace::HOST>(dVecStd3.data());
 
   dftefe::utils::MPICommunicatorP2P<double,dftefe::utils::MemorySpace::DEVICE>
-  mpiCommunicatorP2P3(mpiPatternP2PPtr,blockSize);
+  mpiCommunicatorP2P3(mpiPatternP2PPtr,blockSize,
+    []() { return dftefe::utils::defaultStream; });
 
   mpiCommunicatorP2P3.updateGhostValues(memStorage3);
 

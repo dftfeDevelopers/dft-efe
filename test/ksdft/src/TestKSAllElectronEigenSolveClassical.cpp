@@ -25,9 +25,11 @@
 #include <linearAlgebra/CGLinearSolver.h>
 #include <ksdft/ElectrostaticLocalFE.h>
 #include <ksdft/KineticFE.h>
+#include <ksdft/RDM1FE.h>
 #include <ksdft/ExchangeCorrelationFE.h>
 #include <ksdft/KohnShamOperatorContextFE.h>
 #include <ksdft/KohnShamEigenSolver.h>
+#include <linearAlgebra/ElpaScalapackManager.h>
 #include <basis/CFEOverlapInverseOpContextGLL.h>
 #include <utils/PointChargePotentialFunction.h>
 #include <ksdft/DensityCalculator.h>
@@ -88,20 +90,10 @@ int main()
     int numProcs;
     utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue
-    <Host>> blasQueuePtr = std::make_shared
-      <linearAlgebra::blasLapack::BlasQueue
-        <Host>>(blasQueue);
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue
-    <Host>> lapackQueuePtr = std::make_shared
-      <linearAlgebra::blasLapack::LapackQueue
-        <Host>>(lapackQueue);
   std::shared_ptr<linearAlgebra::LinAlgOpContext
-    <Host>> linAlgOpContext = 
+    <Host>> linAlgOpContext =
     std::make_shared<linearAlgebra::LinAlgOpContext
-    <Host>>(blasQueuePtr, lapackQueuePtr);
+    <Host>>(0);
 
   // Set up Triangulation
   const unsigned int dim = 3;
@@ -132,7 +124,7 @@ int main()
   // Set up Triangulation
     std::shared_ptr<basis::TriangulationBase> triangulationBase =
         std::make_shared<basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {20, 20, 20};
+  std::vector<dftefe::size_type>         subdivisions = {20, 20, 20};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<utils::Point> domainVectors(dim, utils::Point(dim, 0.0));
 
@@ -266,7 +258,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<basis::FEBasisDataStorage<double, Host>> feBasisData =
     std::make_shared<basis::CFEBasisDataStorageDealii<double, double, Host,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -332,6 +324,25 @@ int main()
       <basis::FEBasisManager<double, double, Host,dim>>
         (basisDofHandler, smfunc);
 
+  // This test is non periodic, so the k-point set is the single Gamma point
+  // the library substitutes for an empty one, and every per-k map hands the
+  // one basis to that single slot.
+  const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> kPoints =
+    basis::kpoint::gammaIfEmpty({}, dim);
+
+  const std::map<basis::kpoint::KPointId,
+                 std::shared_ptr<const basis::FEBasisDataStorage<double, Host>>>
+    feBasisDataMap = basis::kpoint::sameForEveryKPoint<
+      std::shared_ptr<const basis::FEBasisDataStorage<double, Host>>>(
+      kPoints, feBasisData);
+
+  const std::map<basis::kpoint::KPointId,
+                 std::shared_ptr<const basis::FEBasisManager
+                   <double, double, Host, dim>>> basisManagerWaveFnMap =
+    basis::kpoint::sameForEveryKPoint(kPoints, basisManagerWaveFn);
+
+  const size_type waveFnBatch = 4;
+
   std::shared_ptr<ksdft::KineticFE<double,
                                     double,
                                     Host,
@@ -341,9 +352,13 @@ int main()
                                       double,
                                       Host,
                                       dim>>
-                                      (feBasisData,
+                                      (feBasisDataMap,
+                                      basisManagerWaveFnMap,
                                       linAlgOpContext,
-                                      50);
+                                      50,
+                                      waveFnBatch,
+                                      ksdft::SpinMode::Unpolarized,
+                                      kPoints);
 
   const utils::ScalarSpatialFunctionReal *externalPotentialFunction = new 
     utils::PointChargePotentialFunction(atomCoordinatesVec, atomChargesVec);
@@ -363,26 +378,26 @@ int main()
                                                  dim>>
                                                   (atomCoordinatesVec,
                                                   atomChargesVec,
-                                                  smearedChargeRadiusVec,
+                                                  rc,
                                                   electronChargeDensity,
                                                   basisManagerTotalPot,
                                                   feBasisData,
                                                   feBasisData,   
                                                   feBasisData,
-                                                  feBasisData, 
-                                                  feBasisData,                                                                                          
+                                                  feBasisDataMap,
                                                   *externalPotentialFunction,
                                                   linAlgOpContext,
                                                   50);
                                                   
 
     using HamiltonianPtrVariant =
-      std::variant<ksdft::Hamiltonian<float, double, Host> *,
-                    ksdft::Hamiltonian<double, double, Host> *,
-                    ksdft::Hamiltonian<std::complex<float>, double, Host> *,
-                    ksdft::Hamiltonian<std::complex<double>, double, Host> *>;
+      std::variant<
+        std::shared_ptr<ksdft::Hamiltonian<float, double, Host>>,
+        std::shared_ptr<ksdft::Hamiltonian<double, double, Host>>,
+        std::shared_ptr<ksdft::Hamiltonian<std::complex<float>, double, Host>>,
+        std::shared_ptr<ksdft::Hamiltonian<std::complex<double>, double, Host>>>;
 
-  std::vector<HamiltonianPtrVariant> hamiltonianComponentsVec{hamitonianKin.get(), hamitonianElec.get()};
+  std::vector<HamiltonianPtrVariant> hamiltonianComponentsVec{hamitonianKin, hamitonianElec};
   // form the kohn sham operator
   std::shared_ptr<linearAlgebra::OperatorContext<double,
                                                   double,
@@ -391,34 +406,32 @@ int main()
     std::make_shared<ksdft::KohnShamOperatorContextFE<double,
                                                   double,
                                                   double,
+                                                  double,
                                                   Host,
                                                   dim>>
-                                                  (*basisManagerWaveFn,
+                                                  (basisManagerWaveFnMap,
                                                   hamiltonianComponentsVec,
-                                                  *linAlgOpContext,
-                                                  50);
+                                                  linAlgOpContext,
+                                                  50,
+                                                  waveFnBatch);
 
   // call the eigensolver
 
-  linearAlgebra::MultiVector<double, Host> waveFunctionSubspaceGuess(basisManagerWaveFn->getMPIPatternP2P(),
-                                                                     linAlgOpContext,
-                                                                     numWantedEigenvalues,
-                                                                     0.0,
-                                                                     1.0);    
+  // the eigensolver no longer takes a separate subspace guess: the vector it
+  // is handed is both the filter's start and its output, so the random start
+  // belongs in this object
+  linearAlgebra::MultiVector<double, Host> kohnShamWaveFunctions(
+    basisManagerWaveFn->getMPIPatternP2P(),
+    linAlgOpContext,
+    numWantedEigenvalues,
+    -1.0,
+    1.0);
 
-  linearAlgebra::Vector<double, Host> lanczosGuess(basisManagerWaveFn->getMPIPatternP2P(),
-                                                    linAlgOpContext,
-                                                    0.0,
-                                                    1.0); 
-
-  lanczosGuess.updateGhostValues();
-  basisManagerWaveFn->getConstraints().distributeParentToChild(lanczosGuess, 1);
-
-  waveFunctionSubspaceGuess.updateGhostValues();
-  basisManagerWaveFn->getConstraints().distributeParentToChild(waveFunctionSubspaceGuess, numWantedEigenvalues);
+  kohnShamWaveFunctions.updateGhostValues();
+  basisManagerWaveFn->getConstraints().distributeParentToChild(
+    kohnShamWaveFunctions, numWantedEigenvalues);
 
   std::vector<double> kohnShamEnergies(numWantedEigenvalues, 0.0);
-  linearAlgebra::MultiVector<double, Host> kohnShamWaveFunctions(waveFunctionSubspaceGuess, 0.0);
 
   // Create OperatorContext for Basisoverlap
   std::shared_ptr<const basis::CFEOverlapOperatorContext<double,
@@ -430,9 +443,10 @@ int main()
                                                       Host,
                                                       dim>>(
                                                       *basisManagerWaveFn,
-                                                      *basisManagerWaveFn,
                                                       *feBasisData,
-                                                      50);
+                                                      50,
+                                                      1,
+                                                      linAlgOpContext);
 
   // Set up the quadrature rule
 
@@ -448,7 +462,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisDataGLL =
     std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttrGLL, basisAttrMap);
+    (basisDofHandler, quadAttrGLL, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisDataGLL->evaluateBasisData(quadAttrGLL, basisAttrMap);
@@ -463,9 +477,10 @@ int main()
                                                       Host,
                                                       dim>>(
                                                       *basisManagerWaveFn,
-                                                      *basisManagerWaveFn,
                                                       *feBasisDataGLL,
-                                                      50);
+                                                      50,
+                                                      1,
+                                                      linAlgOpContext);
 
 std::shared_ptr<linearAlgebra::OperatorContext<double,
                                                   double,
@@ -479,6 +494,38 @@ std::shared_ptr<linearAlgebra::OperatorContext<double,
                                                   linAlgOpContext);
 
   // form the kohn sham operator
+  // the eigensolver owns its dense algebra manager now, built with the
+  // same defaults the SCF driver uses
+  // ELPA has to be initialized once before any handle is allocated, which the
+  // SCF driver does for itself and a direct caller of the manager must too
+  if (elpa_init(ELPA_API_VERSION) != ELPA_OK)
+    {
+      utils::throwException(false, "Error: ELPA API version not supported.");
+    }
+
+  std::shared_ptr<linearAlgebra::ElpaScalapackManager> elpaScala =
+    std::make_shared<linearAlgebra::ElpaScalapackManager>(
+      comm,
+      ksdft::KSDFTDefaults<Host>::SCALAPACK_PARAL_PROCS,
+      true,
+      ksdft::KSDFTDefaults<Host>::SCALAPACK_BLOCK_SIZE,
+      false);
+  elpaScala->processGridELPASetup(numWantedEigenvalues);
+
+  const std::map<basis::kpoint::KPointId,
+                 std::shared_ptr<const linearAlgebra::OperatorContext
+                   <double, double, Host>>> MLanczos =
+    basis::kpoint::sameForEveryKPoint<
+      std::shared_ptr<const linearAlgebra::OperatorContext
+        <double, double, Host>>>(kPoints, MContextForInv);
+
+  const std::map<basis::kpoint::KPointId,
+                 std::shared_ptr<const linearAlgebra::OperatorContext
+                   <double, double, Host>>> MInvLanczos =
+    basis::kpoint::sameForEveryKPoint<
+      std::shared_ptr<const linearAlgebra::OperatorContext
+        <double, double, Host>>>(kPoints, MInvContext);
+
   std::shared_ptr<ksdft::KohnShamEigenSolver<double,
                                               double,
                                               Host>> 
@@ -486,18 +533,17 @@ std::shared_ptr<linearAlgebra::OperatorContext<double,
     std::make_shared<ksdft::KohnShamEigenSolver<double,
                                                 double,
                                                 Host>>
-                                                (numElectrons,
-                                                smearingTemperature,
-                                                fermiEnergyTolerance,
-                                                fracOccupancyTolerance,
-                                                eigenSolveResidualTolerance,
-                                                chebyshevPolynomialDegree,
-                                                maxChebyshevFilterPass,
-                                                waveFunctionSubspaceGuess,
-                                                lanczosGuess,
-                                                50,
-                                                *MContextForInv,
-                                                *MInvContext);
+                                                (numWantedEigenvalues,
+                                                 basisManagerWaveFn->getMPIPatternP2P(),
+                                                 linAlgOpContext,
+                                                 *elpaScala,
+                                                 false,
+                                                 waveFnBatch,
+                                                 MLanczos,
+                                                 MInvLanczos);
+
+  if (chebyshevPolynomialDegree > 0)
+    ksEigSolve->setChebyshevPolynomialDegree(chebyshevPolynomialDegree);
 
   linearAlgebra::EigenSolverError err = ksEigSolve->solve(*hamitonianOperator, 
                     kohnShamEnergies, 
@@ -513,17 +559,32 @@ std::shared_ptr<linearAlgebra::OperatorContext<double,
   std::cout << err.msg << "\n";   
 
   ksdft::DensityCalculator<double, double, Host, dim>
-                              densCalc(feBasisData,
-                              *basisManagerWaveFn,
+                              densCalc(feBasisDataMap,
+                              basisManagerWaveFnMap,
                               linAlgOpContext,
                               50,
-                              4);
+                              waveFnBatch,
+                              kPoints);
 
   quadrature::QuadratureValuesContainer<double, Host>
                   rho(quadRuleContainer, 1);
 
-  std::vector<double> occupation = ksEigSolve->getFractionalOccupancy();
-  densCalc.computeRho(occupation, kohnShamWaveFunctions, rho);
+  std::vector<double> occupation(numWantedEigenvalues, 0.0);
+  occupation[0] = 1.0;
+
+  auto spec = std::make_unique<ksdft::SpectralRep<double, Host>>();
+  spec->ksOrbs.emplace(
+    kPoints.begin()->first,
+    std::make_unique<linearAlgebra::MultiVector<double, Host>>(
+      kohnShamWaveFunctions));
+  spec->occupancies = basis::kpoint::sameForEveryKPoint(kPoints, occupation);
+  spec->nKSOrbs     = numWantedEigenvalues;
+
+  std::vector<quadrature::QuadratureValuesContainer<double, Host> *> rhoVec(1);
+  rhoVec[0] = &rho;
+  std::vector<quadrature::QuadratureValuesContainer<double, Host> *>
+    gradRhoVec(0);
+  densCalc.computeRho(*spec, rhoVec, gradRhoVec);
   std::vector<double> intRho(2);
   for (size_type iCell = 0; iCell < rho.nCells(); iCell++)
     {
@@ -548,7 +609,18 @@ std::shared_ptr<linearAlgebra::OperatorContext<double,
 
   std::cout << "Absolute L2 norm rho : "<< intRho[0] << "Relative L2 norm rho : "<<intRho[0]/intRho[1]<<"\n";
 
-  hamitonianKin->evalEnergy(occupation, *basisManagerWaveFn, kohnShamWaveFunctions, 4);
+  std::shared_ptr<ksdft::RDM1FE<double, double, Host, dim>> rdm1 =
+    std::make_shared<ksdft::RDM1FE<double, double, Host, dim>>(
+      feBasisDataMap,
+      basisManagerWaveFnMap,
+      kPoints,
+      linAlgOpContext,
+      comm,
+      50,
+      waveFnBatch);
+  rdm1->setSpectral(std::move(spec));
+
+  hamitonianKin->evalEnergy(*rdm1);
 
   std::cout << "kin energy: "<<hamitonianKin->getEnergy() << "\n";
 

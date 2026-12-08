@@ -13,6 +13,8 @@
 #include <atoms/AtomSevereFunction.h>
 #include <utils/Point.h>
 #include <utils/TypeConfig.h>
+#include <utils/Exceptions.h>
+#include <cstdlib>
 #include <utils/MemorySpaceType.h>
 #include <utils/MemoryStorage.h>
 #include <vector>
@@ -57,26 +59,16 @@ int main()
   int numProcs;
   dftefe::utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
     
   // Set up Triangulation
   const unsigned int dim = 3;
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
   std::make_shared<dftefe::basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {10, 10, 10};
+  std::vector<dftefe::size_type>         subdivisions = {10, 10, 10};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
@@ -99,7 +91,19 @@ int main()
   triangulationBase->finalizeTriangulationConstruction();
 
   // Enrichment data file consisting of g(r,\theta,\phi) = f(r)*Y_lm(\theta, \phi)
-  std::string sourceDir = "/home/avirup/dft-efe/test/basis/src/";
+  char* dftefe_path = getenv("DFTEFE_PATH");
+  std::string sourceDir;
+  // if executes if a non null value is returned
+  // otherwise else executes
+  if (dftefe_path != NULL)
+  {
+    sourceDir = (std::string)dftefe_path + "/test/basis/src/";
+  }
+  else
+  {
+    dftefe::utils::throwException(false,
+                          "dftefe_path does not exist!");
+  }
   std::string atomDataFile = "AtomData.in";
   std::string inputFileName = sourceDir + atomDataFile;
   std::fstream fstream;
@@ -128,17 +132,24 @@ int main()
   std::map<std::string, std::string> atomSymbolToFilename;
   for (auto i:atomSymbolVec )
   {
-      atomSymbolToFilename[i] = sourceDir + i + ".xml";
+      atomSymbolToFilename[i] = sourceDir + i + ".json";
   }
 
-  std::vector<std::string> fieldNames{"vnuclear"};
-  std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
-  std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-      std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
-                                                      fieldNames,
-                                                      metadataNames);
+  std::vector<std::string> fieldNames{"vtotal"};
+  std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" };
+  std::map<std::string, std::string> additionalParams{
+    {"rcsmear", "0.5"},
+    {"vTotCutOffSmoothness", "0.25,1.0"}};
 
-  std::string fieldName = "vnuclear";
+  std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
+      std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(
+      dftefe::atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
+                                                      fieldNames,
+                                                      metadataNames,
+                                                      additionalParams);
+
+  std::string fieldName = "vtotal";
   double atomPartitionTolerance = 1e-6;
 
   if(isAdaptiveGrid)
@@ -200,19 +211,32 @@ int main()
                           enrichClassIntfce = nullptr;
 
     // Set up the vector of scalarSpatialRealFunctions for adaptive quadrature
+    // no smearing radius existed here; the adaptive refinement
+    // criterion now needs one
+    double rc = 0.5;
+
+    // charge per atom from the enrichment data's atomic number,
+    // negated for the electron convention these functions take
+    std::vector<double> atomChargesVec(atomCoordinatesVec.size());
+    for (dftefe::size_type i = 0; i < atomCoordinatesVec.size(); i++)
+      atomChargesVec[i] = (-1.0) * std::stod(
+        atomSphericalDataContainer->getMetadata(atomSymbolVec[i], "Z"));
+
     std::vector<std::shared_ptr<const dftefe::utils::ScalarSpatialFunctionReal>> functionsVec(0);
-    unsigned int numfun = 2;
+    unsigned int numfun = 1;
     functionsVec.resize(numfun); // Enrichment Functions
     std::vector<double> tolerances(numfun);
     std::vector<double> integralThresholds(numfun);
     for ( unsigned int i=0 ;i < functionsVec.size() ; i++ )
     {
-        functionsVec[i] = std::make_shared<dftefe::atoms::AtomSevereFunction<dim>>( 
-            atomSphericalDataContainer,
-            atomSymbolVec,
-            atomCoordinatesVec,
-            fieldName,
-            i);
+        functionsVec[i] = std::make_shared<dftefe::atoms::AtomSevereFunction<
+          dftefe::utils::MemorySpace::HOST>>(
+          atomCoordinatesVec,
+          atomChargesVec,
+          rc,
+          dftefe::atoms::AtomSevereFuncType::Atomic::vSmearSq,
+          1.0,
+          linAlgOpContext.get());
         tolerances[i] = 1e-3;
         integralThresholds[i] = 1e-3;
     }
@@ -267,21 +291,21 @@ int main()
     // Set up the CFE Basis Data Storage for Overlap Matrix
     std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> cfeBasisDataStorageOverlapMatrix =
       std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double,dftefe::utils::MemorySpace::HOST, dim>>
-      (cfeBasisDofHandler, quadAttrGll, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrGll, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageOverlapMatrix->evaluateBasisData(quadAttrGll, basisAttrMap);
 
     // Set up the CFE Basis Data Storage for Overlap Matrix
     std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> cfeBasisDataStorageOverlapMatrixGauss =
       std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST, dim>>
-      (cfeBasisDofHandler, quadAttrGauss, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrGauss, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageOverlapMatrixGauss->evaluateBasisData(quadAttrGauss, basisAttrMap);
 
     // Set up the CFE Basis Data Storage for Rhs
     std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> cfeBasisDataStorageRhs =
       std::make_shared<dftefe::basis::CFEBasisDataStorageDealii<double, double,dftefe::utils::MemorySpace::HOST, dim>>
-      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageRhs->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
 
@@ -317,12 +341,12 @@ int main()
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreHessian] = false;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreOverlap] = false;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradNiGradNj] = false;
-  basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreJxW] = false;
+  basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreJxW] = true;
 
   // Set up Adaptive quadrature for EFE Basis Data Storage
   std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::EFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttrAdaptive, basisAttrMap);
+    (basisDofHandler, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
@@ -403,7 +427,8 @@ int main()
                                                         *feBasisData,
                                                         *cfeBasisDataStorageOverlapMatrix,
                                                         50,
-                                                        1);
+                                                        1,
+                                                        linAlgOpContext);
 
   // feBasisOp.interpolate( *dens, constraintHomwHan, *basisManager, quadValuesContainer);
 
@@ -441,8 +466,29 @@ int main()
 
   dftefe::linearAlgebra::add(ones, *X, nOnes, *Z, *error);
 
+  // M applied to its own inverse is the identity, so the round trip has to
+  // return X on every component
+  double maxRelativeError = 0.0;
+  int    maxRelativeErrorComp = 0;
   for (int comp = 0 ; comp < numComponents ; comp++)
-        std::cout << "Component "<<comp << ":" << "Error norm: "<<error->l2Norms()[0]<<" Relative error: "<<(error->l2Norms()[comp]/X->l2Norms()[comp])<<"\n";
+  {
+    double relativeError = error->l2Norms()[comp] / X->l2Norms()[comp];
+    std::cout << "Component " << comp << ":" << "Error norm: "
+              << error->l2Norms()[comp] << " Relative error: "
+              << relativeError << "\n";
+    if (relativeError > maxRelativeError)
+    {
+      maxRelativeError = relativeError;
+      maxRelativeErrorComp = comp;
+    }
+  }
+
+  std::cout << "Largest relative error is " << maxRelativeError
+            << " at component " << maxRelativeErrorComp << "\n" << std::flush;
+
+  dftefe::utils::throwException(maxRelativeError < 1e-10,
+    "M applied to its inverse is not the identity. Largest relative error is "
+    + std::to_string(maxRelativeError));
 
     // // Form the Overlap Matrix
     // dftefe::global_size_type totalDofs = basisDofHandler->nGlobalNodes();

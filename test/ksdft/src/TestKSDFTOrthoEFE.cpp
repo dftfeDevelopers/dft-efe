@@ -92,20 +92,10 @@ int main()
     int numProcs;
     utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue
-    <Host>> blasQueuePtr = std::make_shared
-      <linearAlgebra::blasLapack::BlasQueue
-        <Host>>(blasQueue);
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue
-    <Host>> lapackQueuePtr = std::make_shared
-      <linearAlgebra::blasLapack::LapackQueue
-        <Host>>(lapackQueue);
   std::shared_ptr<linearAlgebra::LinAlgOpContext
-    <Host>> linAlgOpContext = 
+    <Host>> linAlgOpContext =
     std::make_shared<linearAlgebra::LinAlgOpContext
-    <Host>>(blasQueuePtr, lapackQueuePtr);
+    <Host>>(0);
 
   // Set up Triangulation
   const unsigned int dim = 3;
@@ -144,7 +134,7 @@ int main()
   // Set up Triangulation
     std::shared_ptr<basis::TriangulationBase> triangulationBase =
         std::make_shared<basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {12, 12, 12};
+  std::vector<dftefe::size_type>         subdivisions = {12, 12, 12};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<utils::Point> domainVectors(dim, utils::Point(dim, 0.0));
 
@@ -212,7 +202,9 @@ int main()
     std::vector<std::string> fieldNames{"vnuclear","orbital"};
     std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
     std::shared_ptr<atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-        std::make_shared<atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
+        std::make_shared<atoms::AtomSphericalDataContainer>(
+      atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
                                                         fieldNames,
                                                         metadataNames);
 
@@ -279,18 +271,20 @@ int main()
 
     // Set up the vector of scalarSpatialRealFunctions for adaptive quadrature
     std::vector<std::shared_ptr<const utils::ScalarSpatialFunctionReal>> functionsVec(0);
-    unsigned int numfun = 2;
+    unsigned int numfun = 1;
     functionsVec.resize(numfun); // Enrichment Functions
     std::vector<double> absoluteTolerances(numfun), relativeTolerances(numfun);
     std::vector<double> integralThresholds(numfun);
     for ( unsigned int i=0 ;i < functionsVec.size() ; i++ )
     {
-        functionsVec[i] = std::make_shared<atoms::AtomSevereFunction<dim>>(
-            atomSphericalDataContainer,
-            atomSymbolVec,
-            atomCoordinatesVec,
-            vTotal,
-            i);
+        functionsVec[i] = std::make_shared<atoms::AtomSevereFunction<
+          utils::MemorySpace::HOST>>(
+          atomCoordinatesVec,
+          atomChargesVec,
+          rc,
+          atoms::AtomSevereFuncType::Atomic::vSmearSq,
+          1.0,
+          linAlgOpContext.get());
         absoluteTolerances[i] = 1e-4;
         relativeTolerances[i] = 1e-4;
         integralThresholds[i] = 1e-10;
@@ -342,14 +336,14 @@ int main()
     // Set up the CFE Basis Data Storage for Overlap Matrix
     std::shared_ptr<basis::FEBasisDataStorage<double, Host>> cfeBasisDataStorageGLL =
       std::make_shared<basis::CFEBasisDataStorageDealii<double, double,Host, dim>>
-      (cfeBasisDofHandler, quadAttrGll, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrGll, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageGLL->evaluateBasisData(quadAttrGll, basisAttrMap);
 
     // Set up the CFE Basis Data Storage for Rhs
     std::shared_ptr<basis::FEBasisDataStorage<double, Host>> cfeBasisDataStorageAdaptive =
       std::make_shared<basis::CFEBasisDataStorageDealii<double, double,Host, dim>>
-      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageAdaptive->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
 
@@ -422,7 +416,7 @@ int main()
   // Set up Adaptive quadrature for EFE Basis Data Storage
   std::shared_ptr<basis::FEBasisDataStorage<double, Host>> efeBasisDataAdaptive =
   std::make_shared<basis::EFEBasisDataStorageDealii<double, double, Host,dim>>
-  (basisDofHandlerTotalPot, quadAttrAdaptive, basisAttrMap);
+  (basisDofHandlerTotalPot, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   efeBasisDataAdaptive->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
@@ -438,7 +432,7 @@ int main()
 
   std::shared_ptr<basis::FEBasisDataStorage<double, Host>> efeBasisDataOrbitalAdaptive =
   std::make_shared<basis::EFEBasisDataStorageDealii<double, double, Host,dim>>
-  (basisDofHandlerOrbital, quadAttrAdaptive, basisAttrMap);
+  (basisDofHandlerOrbital, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   efeBasisDataOrbitalAdaptive->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
@@ -469,9 +463,7 @@ int main()
             }
           double *b = a.data();
           electronChargeDensity.template 
-            setCellQuadValues<utils::MemorySpace::HOST>(iCell,
-                                                        iComp,
-                                                        b);
+            setCellValues<utils::MemorySpace::HOST>(iCell, b);
         }
     }
 

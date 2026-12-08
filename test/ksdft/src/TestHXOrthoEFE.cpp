@@ -25,6 +25,7 @@
 #include <linearAlgebra/CGLinearSolver.h>
 #include <ksdft/ElectrostaticLocalFE.h>
 #include <ksdft/KineticFE.h>
+#include <ksdft/RDM1FE.h>
 #include <ksdft/ExchangeCorrelationFE.h>
 #include <ksdft/KohnShamOperatorContextFE.h>
 #include <ksdft/KohnShamEigenSolver.h>
@@ -36,6 +37,7 @@
 #include <utils/ConditionalOStream.h>
 #include <atoms/AtomSevereFunction.h>
 #include <atoms/SphericalHarmonics.h>
+#include <atoms/SphericalHarmonicFunctions.h>
 
 #include <iostream>
 
@@ -51,6 +53,7 @@ const utils::MemorySpace Host = utils::MemorySpace::HOST;
       std::vector<std::string>  d_atomSymbolVec;
       std::vector<utils::Point> d_atomCoordinatesVec;
       std::vector<double> d_atomChargesVec;
+      atoms::SphericalHarmonicFunctions d_sphericalHarmonicFunc;
 
   public:
     RhoFunction(
@@ -63,12 +66,15 @@ const utils::MemorySpace Host = utils::MemorySpace::HOST;
       , d_atomSymbolVec(atomSymbol)
       , d_atomCoordinatesVec(atomCoordinates)
       , d_atomChargesVec(atomCharges)
+      , d_sphericalHarmonicFunc(false)
       {}
 
     double
     operator()(const utils::Point &point) const
     {
-      double ylm00 = atoms::Clm(0, 0) * atoms::Dm(0) * atoms::Plm(0, 0, 1) * atoms::Qm(0, 0);
+      double ylm00 = atoms::Clm(0, 0) * atoms::Dm(0) *
+                     d_sphericalHarmonicFunc.Plm(0, 0, 0.0) *
+                     atoms::Qm(0, 0);
       double   retValue = 0;
       for (size_type atomId = 0 ; atomId < d_atomCoordinatesVec.size() ; atomId++)
         {
@@ -120,20 +126,10 @@ int main()
     utils::mpi::MPICommSize(comm, &numProcs);
 
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
 
   // Set up Triangulation
   const unsigned int dim = 3;
@@ -155,7 +151,7 @@ int main()
   // Set up Triangulation
     std::shared_ptr<basis::TriangulationBase> triangulationBase =
         std::make_shared<basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {15, 15, 15};
+  std::vector<dftefe::size_type>         subdivisions = {15, 15, 15};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<utils::Point> domainVectors(dim, utils::Point(dim, 0.0));
 
@@ -228,16 +224,27 @@ int main()
   std::map<std::string, std::string> atomSymbolToFilename;
   for (auto i:atomSymbolVec )
   {
-      atomSymbolToFilename[i] = sourceDir + i + ".xml";
-      rootCout << "Reading xml file: "<<atomSymbolToFilename[i]<<std::endl; 
+      atomSymbolToFilename[i] = sourceDir + i + ".json";
+      rootCout << "Reading json file: "<<atomSymbolToFilename[i]<<std::endl; 
   }
 
     std::vector<std::string> fieldNames{"density","vtotal","orbital"};
-    std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
+    std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" };
+    // the reader needs a smearing radius before it can build vtotal and the
+    // calculation type before it can build orbital
+    std::map<std::string, std::string> additionalParams{
+      {"rcsmear", "0.6"},
+      {"PSP/AE", "PSP"},
+      // the ortho interface widens the enrichment ball by three elements, so
+      // the support has to stay clear of the boundary cells
+      {"vTotCutOffSmoothness", "2.0,1.0"}};
     std::shared_ptr<atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-        std::make_shared<atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
+        std::make_shared<atoms::AtomSphericalDataContainer>(
+      atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
                                                         fieldNames,
-                                                        metadataNames);
+                                                        metadataNames,
+                                                        additionalParams);
 
     double atomPartitionTolerance = 1e-6;
 
@@ -297,21 +304,33 @@ int main()
     std::vector<double> absoluteTolerances(numfun), relativeTolerances(numfun), integralThresholds(numfun);
     for ( unsigned int i=0 ;i < 2 ; i++ )
     {
-      functionsVec[i] = std::make_shared<atoms::AtomSevereFunction<dim>>(        
+      functionsVec[i] = std::make_shared<atoms::AtomSevereFunction<
+          utils::MemorySpace::HOST>>(
           atomSphericalDataContainer,
           atomSymbolVec,
           atomCoordinatesVec,
-          "vtotal",
-          i);      
+          atomChargesVec,
+          rc,
+          (i) == 0 ?
+            atoms::AtomSevereFuncType::Atomic::vTotalSq :
+            atoms::AtomSevereFuncType::Atomic::gradVTotalSq,
+          1.0,
+          linAlgOpContext.get());      
     }
     for ( unsigned int i=2 ;i < 4 ; i++ )
     {
-      functionsVec[i] = std::make_shared<atoms::AtomSevereFunction<dim>>(        
+      functionsVec[i] = std::make_shared<atoms::AtomSevereFunction<
+          utils::MemorySpace::HOST>>(
           atomSphericalDataContainer,
           atomSymbolVec,
           atomCoordinatesVec,
-          "orbital",
-          i-2);      
+          atomChargesVec,
+          rc,
+          (i-2) == 0 ?
+            atoms::AtomSevereFuncType::Atomic::orbitalSq :
+            atoms::AtomSevereFuncType::Atomic::gradOrbitalSq,
+          1.0,
+          linAlgOpContext.get());      
     }
     for ( unsigned int i=0 ;i < numfun ; i++ )
     {
@@ -389,14 +408,14 @@ int main()
     // Set up the CFE Basis Data Storage for Overlap Matrix
     std::shared_ptr<basis::FEBasisDataStorage<double, Host>> cfeBasisDataStorageGLL =
       std::make_shared<basis::CFEBasisDataStorageDealii<double, double,Host, dim>>
-      (cfeBasisDofHandler, quadAttrGll, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrGll, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageGLL->evaluateBasisData(quadAttrGll, basisAttrMap);
 
     // Set up the CFE Basis Data Storage for Rhs
     std::shared_ptr<basis::FEBasisDataStorage<double, Host>> cfeBasisDataStorageAdaptive =
       std::make_shared<basis::CFEBasisDataStorageDealii<double, double,Host, dim>>
-      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap);
+      (cfeBasisDofHandler, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
   // evaluate basis data
   cfeBasisDataStorageAdaptive->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
 
@@ -446,11 +465,11 @@ int main()
 
   std::shared_ptr<basis::FEBasisDofHandler<double, Host,dim>> basisDofHandlerTotalPot =  
     std::make_shared<basis::EFEBasisDofHandlerDealii<double, double,Host,dim>>(
-      enrichClassIntfceTotalPot, feOrder, comm);
+      enrichClassIntfceTotalPot, comm);
 
   std::shared_ptr<basis::FEBasisDofHandler<double, Host,dim>> basisDofHandlerWaveFn =  
     std::make_shared<basis::EFEBasisDofHandlerDealii<double, double,Host,dim>>(
-      enrichClassIntfceOrbital, feOrder, comm);
+      enrichClassIntfceOrbital, comm);
 
   std::map<global_size_type, utils::Point> dofCoords;
   basisDofHandlerTotalPot->getBasisCenters(dofCoords);
@@ -470,7 +489,7 @@ int main()
   // Set up Adaptive quadrature for EFE Basis Data Storage
   std::shared_ptr<basis::FEBasisDataStorage<double, Host>> efeBasisDataAdaptiveTotPot =
   std::make_shared<basis::EFEBasisDataStorageDealii<double, double, Host,dim>>
-  (basisDofHandlerTotalPot, quadAttrAdaptive, basisAttrMap);
+  (basisDofHandlerTotalPot, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
 
   efeBasisDataAdaptiveTotPot->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
 
@@ -483,7 +502,7 @@ int main()
 
   std::shared_ptr<basis::FEBasisDataStorage<double, Host>> efeBasisDataAdaptiveOrbital =
   std::make_shared<basis::EFEBasisDataStorageDealii<double, double, Host,dim>>
-  (basisDofHandlerWaveFn, quadAttrAdaptive, basisAttrMap);
+  (basisDofHandlerWaveFn, quadAttrAdaptive, basisAttrMap, *linAlgOpContext);
 
   efeBasisDataAdaptiveOrbital->evaluateBasisData(quadAttrAdaptive, quadRuleContainerAdaptive, basisAttrMap);
 
@@ -506,7 +525,7 @@ int main()
           a = (*rho)(quadRuleContainerRho->getCellRealPoints(iCell));
           double *b = a.data();
           electronChargeDensity.template 
-            setCellQuadValues<Host>(iCell, iComp, b);
+            setCellValues<Host>(iCell, b);
         }
     }
 
@@ -599,11 +618,12 @@ int main()
                                                       Host,
                                                       dim>>(
                                                       *basisManagerWaveFn,
-                                                      *basisManagerWaveFn,
                                                       *cfeBasisDataStorageAdaptive,
                                                       *efeBasisDataAdaptiveOrbital,
                                                       *cfeBasisDataStorageGLL,
-                                                      50); 
+                                                      50,
+                                                      1,
+                                                      linAlgOpContext); 
 
     // std::shared_ptr<const basis::OrthoEFEOverlapOperatorContext<double,
     //                                               double,
@@ -630,6 +650,7 @@ int main()
                                                    (*basisManagerWaveFn,
                                                     *cfeBasisDataStorageGLL,
                                                     *efeBasisDataAdaptiveOrbital,
+                                                    *cfeBasisDataStorageGLL,
                                                     linAlgOpContext);                                                  
 
     MInvContext->apply(*X,*Y);
@@ -664,15 +685,44 @@ int main()
   std::shared_ptr<const basis::FEBasisDataStorage<double, Host>> feBDEXCHamiltonian = efeBasisDataAdaptiveOrbital;
 
 
+  // This test is non periodic, so the k-point set is the single Gamma point
+  // the library substitutes for an empty one, and every per-k map hands the
+  // one basis it was already given to that single slot.
+  const std::map<basis::kpoint::KPointId, basis::kpoint::KPointData> kPoints =
+    basis::kpoint::gammaIfEmpty({}, dim);
+
+  const std::map<basis::kpoint::KPointId,
+                 std::shared_ptr<const basis::FEBasisManager
+                   <double, double, Host, dim>>> basisManagerWaveFnMap =
+    basis::kpoint::sameForEveryKPoint(kPoints, basisManagerWaveFn);
+
+  const std::map<basis::kpoint::KPointId, std::shared_ptr<const basis::FEBasisDataStorage<double, Host>>>
+    feBDKineticHamiltonianMap =
+      basis::kpoint::sameForEveryKPoint(kPoints, feBDKineticHamiltonian);
+
+  const std::map<basis::kpoint::KPointId, std::shared_ptr<const basis::FEBasisDataStorage<double, Host>>>
+    feBDElectrostaticsHamiltonianMap = basis::kpoint::sameForEveryKPoint(
+      kPoints, feBDElectrostaticsHamiltonian);
+
+  const std::map<basis::kpoint::KPointId, std::shared_ptr<const basis::FEBasisDataStorage<double, Host>>>
+    feBDEXCHamiltonianMap =
+      basis::kpoint::sameForEveryKPoint(kPoints, feBDEXCHamiltonian);
+
+  const size_type waveFnBatch = 4;
+
     std::shared_ptr<ksdft::KineticFE<double,
                                       double,
                                       Host,
                                       dim>> hamitonianKin = std::make_shared<ksdft::KineticFE<double,
           double,
           Host,
-          dim>>(feBDKineticHamiltonian,
+          dim>>(feBDKineticHamiltonianMap,
+                basisManagerWaveFnMap,
                 linAlgOpContext,
-                50);
+                50,
+                waveFnBatch,
+                ksdft::SpinMode::Unpolarized,
+                kPoints);
 
     std::shared_ptr<ksdft::ElectrostaticLocalFE<double,
                                                 double,
@@ -688,15 +738,34 @@ int main()
                                                  dim>>(
       atomCoordinatesVec,
       atomChargesVec,
-      smearedChargeRadiusVec,
+      rc,
       electronChargeDensity,
       basisManagerTotalPot,
       feBDTotalChargeStiffnessMatrix,
       feBDTotalChargeRhs,
-      feBDElectrostaticsHamiltonian,
+      feBDTotalChargeRhs,
+      feBDElectrostaticsHamiltonianMap,
       *externalPotentialFunction,
       linAlgOpContext,
       50);
+
+    std::shared_ptr<ksdft::RDM1FE<double, double, Host, dim>> rdm1 =
+      std::make_shared<ksdft::RDM1FE<double, double, Host, dim>>(
+        feBDEXCHamiltonianMap,
+        basisManagerWaveFnMap,
+        kPoints,
+        linAlgOpContext,
+        comm,
+        50,
+        waveFnBatch);
+
+    std::unordered_map<ksdft::DensityDescrAttr,
+                       std::vector<quadrature::QuadratureValuesContainer
+                         <double, Host>>> guessDescriptors;
+    guessDescriptors[ksdft::DensityDescrAttr::Val] =
+      std::vector<quadrature::QuadratureValuesContainer<double, Host>>(
+        1, electronChargeDensity);
+    rdm1->setDescriptors(guessDescriptors, {});
 
     std::shared_ptr<ksdft::ExchangeCorrelationFE<double,
                                         double,
@@ -705,22 +774,25 @@ int main()
     std::make_shared<ksdft::ExchangeCorrelationFE<double,
                                             double,
                                             Host,
-                                            dim>>(electronChargeDensity,
-                                                  feBDEXCHamiltonian,
+                                            dim>>("LDA-PW",
+                                                  *rdm1,
                                                   linAlgOpContext,
-                                                  50);
+                                                  50,
+                                                  feBDEXCHamiltonianMap);
 
   using HamiltonianPtrVariant =
-    std::variant<ksdft::Hamiltonian<float, double, Host> *,
-                  ksdft::Hamiltonian<double, double, Host> *,
-                  ksdft::Hamiltonian<std::complex<float>, double, Host> *,
-                  ksdft::Hamiltonian<std::complex<double>, double, Host> *>;
+    std::variant<
+      std::shared_ptr<ksdft::Hamiltonian<float, double, Host>>,
+      std::shared_ptr<ksdft::Hamiltonian<double, double, Host>>,
+      std::shared_ptr<ksdft::Hamiltonian<std::complex<float>, double, Host>>,
+      std::shared_ptr<ksdft::Hamiltonian<std::complex<double>, double, Host>>>;
                                                                     
   std::vector<HamiltonianPtrVariant> hamiltonianComponentsVec{
-    /*hamitonianKin.get(),*/ hamitonianElec.get()/*, hamitonianXC.get()*/};
+    /*hamitonianKin,*/ hamitonianElec/*, hamitonianXC*/};
   // form the kohn sham operator
   
     std::shared_ptr<ksdft::KohnShamOperatorContextFE<double,
+                                            double,
                                             double,
                                             double,
                                             Host,
@@ -729,12 +801,14 @@ int main()
     std::make_shared<ksdft::KohnShamOperatorContextFE<double,
                                                 double,
                                                 double,
+                                                double,
                                                 Host,
                                                 dim>>(
-      *basisManagerWaveFn,
+      basisManagerWaveFnMap,
       hamiltonianComponentsVec,
-      *linAlgOpContext,
-      50);
+      linAlgOpContext,
+      50,
+      waveFnBatch);
 
   hamitonianElec->evalEnergy();
   double elecEnergy = hamitonianElec->getEnergy();

@@ -12,6 +12,8 @@
 #include <quadrature/QuadratureRuleGauss.h>
 #include <utils/Point.h>
 #include <utils/TypeConfig.h>
+#include <utils/Exceptions.h>
+#include <cstdlib>
 #include <utils/MemorySpaceType.h>
 #include <utils/MemoryStorage.h>
 #include <vector>
@@ -40,34 +42,24 @@ int main()
 
   dftefe::utils::mpi::MPIComm comm = dftefe::utils::mpi::MPICommWorld;
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
     
   // Set up Triangulation
   const unsigned int dim = 3;
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {5, 5, 5};
+  std::vector<dftefe::size_type>         subdivisions = {5, 5, 5};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
 
 
-  double xmax = 5.0;
-  double ymax = 5.0;
-  double zmax = 5.0;
+  double xmax = 10.0;
+  double ymax = 10.0;
+  double zmax = 10.0;
 
   domainVectors[0][0] = xmax;
   domainVectors[1][1] = ymax;
@@ -84,7 +76,19 @@ int main()
   triangulationBase->finalizeTriangulationConstruction();
 
   // Enrichment data file consisting of g(r,\theta,\phi) = f(r)*Y_lm(\theta, \phi)
-  std::string sourceDir = "/home/avirup/dft-efe/test/basis/src/";
+  char* dftefe_path = getenv("DFTEFE_PATH");
+  std::string sourceDir;
+  // if executes if a non null value is returned
+  // otherwise else executes
+  if (dftefe_path != NULL)
+  {
+    sourceDir = (std::string)dftefe_path + "/test/basis/src/";
+  }
+  else
+  {
+    dftefe::utils::throwException(false,
+                          "dftefe_path does not exist!");
+  }
   std::string atomDataFile = "AtomData.in";
   std::string inputFileName = sourceDir + atomDataFile;
   std::fstream fstream;
@@ -113,17 +117,24 @@ int main()
   std::map<std::string, std::string> atomSymbolToFilename;
   for (auto i:atomSymbol )
   {
-      atomSymbolToFilename[i] = sourceDir + i + ".xml";
+      atomSymbolToFilename[i] = sourceDir + i + ".json";
   }
 
-  std::vector<std::string> fieldNames{ "density", "vhartree", "vnuclear", "vtotal", "orbital" };
-  std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
-  std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-      std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
-                                                      fieldNames,
-                                                      metadataNames);
+  std::vector<std::string> fieldNames{"vtotal"};
+  std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" };
+  std::map<std::string, std::string> additionalParams{
+    {"rcsmear", "0.5"},
+    {"vTotCutOffSmoothness", "0.25,1.0"}};
 
-  std::string fieldName = "vnuclear";
+  std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
+      std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(
+      dftefe::atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
+                                                      fieldNames,
+                                                      metadataNames,
+                                                      additionalParams);
+
+  std::string fieldName = "vtotal";
   double atomPartitionTolerance = 1e-6;
 
   // Make pristine EFE basis
@@ -133,6 +144,13 @@ int main()
   // 3. Make EFEBasisDataStorage with input as quadratureContainer.
 
   unsigned int feOrder = 2;
+  std::shared_ptr<const dftefe::basis::FEBasisDofHandler
+    <double, dftefe::utils::MemorySpace::HOST, dim>>
+    cfeBasisDofHandlerForECI = std::make_shared<
+    dftefe::basis::CFEBasisDofHandlerDealii
+    <double, dftefe::utils::MemorySpace::HOST, dim>>
+    (triangulationBase, feOrder, comm);
+
   std::shared_ptr<dftefe::basis::EnrichmentClassicalInterfaceSpherical
                           <double,
                                                                        double,
@@ -143,7 +161,7 @@ int main()
                                                                                                                     double,
                                                                                                                     dftefe::utils::MemorySpace::HOST,
                                                                                                                     dim>>
-                          (triangulationBase,
+                          (cfeBasisDofHandlerForECI,
                           atomSphericalDataContainer,
                           atomPartitionTolerance,
                           atomSymbol,
@@ -154,9 +172,7 @@ int main()
   // initialize the basis
   std::shared_ptr<dftefe::basis::FEBasisDofHandler<double, dftefe::utils::MemorySpace::HOST,dim>> basisDofHandler =  
     std::make_shared<dftefe::basis::EFEBasisDofHandlerDealii<double, double,dftefe::utils::MemorySpace::HOST,dim>>(
-      enrichClassIntfce,
-      feOrder,
-      comm);
+      enrichClassIntfce, comm);
   std::map<dftefe::global_size_type, dftefe::utils::Point> dofCoords;
   basisDofHandler->getBasisCenters(dofCoords);
 
@@ -184,7 +200,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::BasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::EFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -211,7 +227,7 @@ int main()
   // // std::shared_ptr<dftefe::basis::FEBasisDofHandler> basisDofHandlerCFE =   std::make_shared<dftefe::basis::FEBasisDofHandlerDealii<dim>>(triangulationBase, feOrder);
   // // std::shared_ptr<dftefe::basis::BasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisDataCFE =
   // //   std::make_shared<dftefe::basis::FEBasisDataStorageDealii<double, dftefe::utils::MemorySpace::HOST,dim>>
-  // //   (basisDofHandlerCFE, quadAttr, basisAttrMap);
+  // //   (basisDofHandlerCFE, quadAttr, basisAttrMap, *linAlgOpContext);
   // // feBasisDataCFE->evaluateBasisData(quadAttr, basisAttrMap);
 
   dftefe::utils::mpi::MPIFinalize();

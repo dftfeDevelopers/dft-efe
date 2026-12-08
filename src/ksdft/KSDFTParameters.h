@@ -66,6 +66,11 @@ namespace dftefe
     {
       bool computeForces;
       bool computeStress;
+
+      // Write dftefe_summary.json beside the run: the energies, the state
+      // of the SCF loop, and the discretisation counts. A system test
+      // compares that file, never stdout, so nothing is suppressed for it.
+      bool writeSummary;
     };
 
     /**

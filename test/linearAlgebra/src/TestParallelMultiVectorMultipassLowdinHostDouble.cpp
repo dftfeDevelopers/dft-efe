@@ -66,10 +66,8 @@ int main()
 
   const utils::MemorySpace Host = utils::MemorySpace::HOST;
 
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue<Host>> blasqueue;
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue<Host>> lapackqueue;
   std::shared_ptr<linearAlgebra::LinAlgOpContext<Host>> linAlgOpContext = 
-    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>(blasqueue, lapackqueue);
+    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>();
     
   // initialize the MPI environment
   utils::mpi::MPIInit(NULL, NULL);
@@ -170,7 +168,9 @@ int main()
     1,
     *d_elpaScala,
     X.getMPIPatternP2P(),
-    X.getLinAlgOpContext());
+    X.getLinAlgOpContext(),
+    false,
+    nullptr);
 
   d_ortho.MultipassLowdin(
                       copyX,
@@ -204,9 +204,8 @@ int main()
   linearAlgebra::blasLapack::gemm<ValueType,
           ValueType,
           Host>
-      ( linearAlgebra::blasLapack::Layout::ColMajor,
-        linearAlgebra::blasLapack::Op::NoTrans,
-        linearAlgebra::blasLapack::Op::Trans,
+      ( 'N',
+        'T',
         numVec,
         numVec,
         vecSize,
@@ -249,9 +248,8 @@ int main()
   linearAlgebra::blasLapack::gemm<ValueType,
           ValueType,
           Host>
-      (linearAlgebra::blasLapack::Layout::ColMajor,
-       linearAlgebra::blasLapack::Op::NoTrans,
-       linearAlgebra::blasLapack::Op::NoTrans,
+      ('N',
+       'N',
         numVec,
         vecSize,
         numVec,

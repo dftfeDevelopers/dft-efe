@@ -544,14 +544,8 @@ namespace dftefe
                     psiAtKIBZ.getNumberComponents() / numSpaces;
                   const size_type batchPerSpace =
                     std::min(d_waveFuncBatchSize, numVecPerSpace);
-                  auto &psiAtImagePs = static_cast<
-                    linearAlgebra::MultiVectorProductSpace<ValueTypeBasisCoeff,
-                                                           memorySpace> &>(
-                    *spectralAtImage.ksOrbs.at(d_imageSlotKPointId));
-                  const auto &psiAtKIBZPs =
-                    static_cast<const linearAlgebra::MultiVectorProductSpace<
-                      ValueType,
-                      memorySpace> &>(psiAtKIBZ);
+                  auto &psiAtImage =
+                    *spectralAtImage.ksOrbs.at(d_imageSlotKPointId);
 
                   for (size_type bStart = 0; bStart < numVecPerSpace;
                        bStart += batchPerSpace)
@@ -592,7 +586,7 @@ namespace dftefe
                         "buffer was built for.");
 
                       linearAlgebra::MultiVectorOps::copyToBatch(
-                        psiAtKIBZPs,
+                        psiAtKIBZ,
                         bStart,
                         numPsiInBatch,
                         *batchSource,
@@ -610,7 +604,7 @@ namespace dftefe
                         *batchImage,
                         bStart,
                         numPsiInBatch,
-                        psiAtImagePs,
+                        psiAtImage,
                         *d_linAlgOpContext);
                     }
 

@@ -792,6 +792,7 @@ namespace dftefe
           auto *Xp =
             dynamic_cast<MultiVectorProductSpace<ValueType, memorySpace> *>(&X);
 
+
           if (Xb != nullptr)
             {
               // ===  BLOCKED (collinear): S independent sub-problems ===
@@ -815,21 +816,16 @@ namespace dftefe
 
               while (iPass <= maxPass)
                 {
-                  // Zero-init all per-space overlap matrices
+                  // the matrices are reused across passes and the previous
+                  // pass left them factorized, so the state and property go
+                  // back to unfactorized hermitian along with the values
                   for (size_type s = 0; s < S; ++s)
-                    if (processGrid->is_process_active())
-                      {
-                        std::fill(&overlapMatParVec[s].local_el(0, 0),
-                                  &overlapMatParVec[s].local_el(0, 0) +
-                                    overlapMatParVec[s].local_m() *
-                                      overlapMatParVec[s].local_n(),
-                                  ValueType(0.0));
-                        std::fill(&overlapMatParConjTransVec[s].local_el(0, 0),
-                                  &overlapMatParConjTransVec[s].local_el(0, 0) +
-                                    overlapMatParConjTransVec[s].local_m() *
-                                      overlapMatParConjTransVec[s].local_n(),
-                                  ValueType(0.0));
-                      }
+                    {
+                      overlapMatParVec[s].reinit(N, processGrid, rowsBlockSize);
+                      overlapMatParConjTransVec[s].reinit(N,
+                                                          processGrid,
+                                                          rowsBlockSize);
+                    }
 
                   p.registerStart("Compute X^T M X");
                   MultiVectorOps::project(B,
@@ -1071,16 +1067,18 @@ namespace dftefe
                 rowsBlockSize,
                 LAPACKSupport::Property::lower_triangular);
 
+
               while (iPass <= maxPass)
                 {
+
                   p.registerStart("Compute X^T M X");
 
-                  if (processGrid->is_process_active())
-                    std::fill(&overlapMatPar.local_el(0, 0),
-                              &overlapMatPar.local_el(0, 0) +
-                                overlapMatPar.local_m() *
-                                  overlapMatPar.local_n(),
-                              ValueType(0.0));
+                  // see the blocked branch above
+                  overlapMatPar.reinit(numVec, processGrid, rowsBlockSize);
+                  overlapMatParConjTrans.reinit(numVec,
+                                                processGrid,
+                                                rowsBlockSize);
+
 
                   if (Xp != nullptr)
                     {
@@ -1097,6 +1095,7 @@ namespace dftefe
                     {
                       computeXTransOpX(X, processGrid, overlapMatPar, B);
                     }
+
 
                   overlapMatParConjTrans.copy_conjugate_transposed(
                     overlapMatPar);
@@ -1141,6 +1140,7 @@ namespace dftefe
                   if (orthoErr < identityTolerance * std::sqrt(numVec))
                     break;
 
+
                   p.registerStart("Minimum EigenValue Check");
 
                   overlapMatParConjTrans.copy_conjugate_transposed(
@@ -1180,7 +1180,13 @@ namespace dftefe
                         solveSuccess = false;
                     }
 
-                  eigenValueMin = eigenValuesS[0];
+
+                  // a failed solve returns no eigenvalues, and the blocked
+                  // branch guards the same read
+                  if (eigenValuesS.empty())
+                    solveSuccess = false;
+                  else
+                    eigenValueMin = eigenValuesS[0];
 
                   bool     lastPass = false;
                   RealType shift    = (RealType)0;
@@ -1206,6 +1212,7 @@ namespace dftefe
                       }
 
                   p.registerEnd("Minimum EigenValue Check");
+
                   p.registerStart("Cholesky Orthogonalize");
 
                   LAPACKSupport::Property overlapMatPropertyPostCholesky;
@@ -1242,6 +1249,7 @@ namespace dftefe
                       LAPACKSupport::Property::lower_triangular,
                     "DFT-EFE Error: overlap matrix property after cholesky factorization incorrect");
 
+
                   if (processGrid->is_process_active())
                     for (size_type i = 0; i < LMatPar.local_n(); ++i)
                       {
@@ -1256,6 +1264,7 @@ namespace dftefe
                                 overlapMatPar.local_el(j, i);
                           }
                       }
+
 
                   lapackReturn = LMatPar.invert();
 
@@ -1373,12 +1382,12 @@ namespace dftefe
         numVec * numVec, utils::Types<ValueType>::zero);
       utils::MemoryStorage<ValueType, memorySpace> scratch(
         numVec * numVec, utils::Types<ValueType>::zero);
-      utils::MemoryStorage<RealType, memorySpace> sqrtInvShiftedEigenValMatrix(
-        numVec * numVec, utils::Types<RealType>::zero);
+      utils::MemoryStorage<ValueType, memorySpace> sqrtInvShiftedEigenValMatrix(
+        numVec * numVec, utils::Types<ValueType>::zero);
       utils::MemoryStorage<ValueType, utils::MemorySpace::HOST> Shost(S.size());
       utils::MemoryStorage<RealType, utils::MemorySpace::HOST> eigenValuesSHost(
         numVec);
-      std::vector<RealType> sqrtInvShiftedEigenValMatrixSTL(numVec * numVec);
+      std::vector<ValueType> sqrtInvShiftedEigenValMatrixSTL(numVec * numVec);
       std::vector<RealType> eigenValuesS(numVec);
       p.registerEnd("MemoryStorage Initialization");
 
@@ -1511,7 +1520,7 @@ namespace dftefe
 
               for (size_type i = 0; i < numVec; i++)
                 sqrtInvShiftedEigenValMatrixSTL[i * numVec + i] =
-                  (RealType)(1.0 / std::sqrt(eigenValuesSHost[i] + shift));
+                  (ValueType)(1.0 / std::sqrt(eigenValuesSHost[i] + shift));
 
               utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
                 copy(sqrtInvShiftedEigenValMatrixSTL.size(),
@@ -1526,7 +1535,7 @@ namespace dftefe
               p.registerStart("Lowdin Orthogonalize");
               /* Do Y = XVD^(-1/2)V^H */
               // S = VD^(-1/2)
-              blasLapack::gemm<ValueType, RealType, memorySpace>(
+              blasLapack::gemm<ValueType, ValueType, memorySpace>(
                 'N',
                 'N',
                 numVec,

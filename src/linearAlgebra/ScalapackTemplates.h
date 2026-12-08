@@ -1116,6 +1116,8 @@ namespace dftefe
                const int *           DESCZ,
                std::complex<double> *work,
                int *                 lwork,
+               double *              rwork,
+               int *                 lrwork,
                int *                 iwork,
                int *                 liwork,
                int *                 info);
@@ -2809,6 +2811,8 @@ namespace dftefe
            const int *           DESCZ,
            std::complex<double> *work,
            int *                 lwork,
+           double *              rwork,
+           int *                 lrwork,
            int *                 iwork,
            int *                 liwork,
            int *                 info)
@@ -2834,6 +2838,8 @@ namespace dftefe
                DESCZ,
                work,
                lwork,
+               rwork,
+               lrwork,
                iwork,
                liwork,
                info);

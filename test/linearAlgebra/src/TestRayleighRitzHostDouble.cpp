@@ -28,10 +28,12 @@
 */
 
 #include <linearAlgebra/BlasLapack.h>
+#include <linearAlgebra/Defaults.h>
 #include <vector>
 #include <iostream>
 #include <linearAlgebra/HermitianIterativeEigenSolver.h>
 #include <linearAlgebra/RayleighRitzEigenSolver.h>
+#include <linearAlgebra/ElpaScalapackManager.h>
 #include <linearAlgebra/IdentityOperatorContext.h>
 
 #include <utils/TypeConfig.h>
@@ -79,12 +81,13 @@ void generateHermitianPosDefColMajorMatrix(std::vector<ValueType> &colMajorA, gl
     colMajorACopy = colMajorA;
     std::vector<ValueType> eigenValues(globalSize);
 
-    lapack::heevd(lapack::Job::NoVec,
-                lapack::Uplo::Lower,
+    dftefe::linearAlgebra::blasLapack::heevd('N',
+                'L',
                 globalSize,
                 colMajorACopy.data(),
                 globalSize,
-                eigenValues.data());
+                eigenValues.data(),
+      *dftefe::linearAlgebra::LinAlgOpContextDefaults::LINALG_OP_CONTXT_HOST);
 
     for( global_size_type i = 0 ; i < globalSize ; i++ )
     {
@@ -122,7 +125,9 @@ void generateHermitianPosDefColMajorMatrix(std::vector<ValueType> &colMajorA, gl
 	     void
 		   apply(linearAlgebra::MultiVector<ValueTypeOperand, Host> &x,
 		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     Host> &y) const override 
+		     Host> &y,
+		     bool updateGhostX = false,
+		     bool updateGhostY = false) const override 
 		  {
         using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
 
@@ -147,9 +152,8 @@ void generateHermitianPosDefColMajorMatrix(std::vector<ValueType> &colMajorA, gl
           utils::mpi::MPICommWorld);
         
         linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-            linearAlgebra::blasLapack::Layout::ColMajor,
-            linearAlgebra::blasLapack::Op::NoTrans,
-            linearAlgebra::blasLapack::Op::Trans,
+            'N',
+            'T',
             x.getNumberComponents(),
             locallyOwnedSize,
             d_globalSize,
@@ -186,10 +190,8 @@ int main()
 {
 #ifdef DFTEFE_WITH_MPI
 
-  std::shared_ptr<linearAlgebra::blasLapack::BlasQueue<Host>> blasqueue;
-  std::shared_ptr<linearAlgebra::blasLapack::LapackQueue<Host>> lapackqueue;
   std::shared_ptr<linearAlgebra::LinAlgOpContext<Host>> linAlgOpContext = 
-    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>(blasqueue, lapackqueue);
+    std::make_shared<linearAlgebra::LinAlgOpContext<Host>>();
   
   // initialize the MPI environment
   utils::mpi::MPIInit(NULL, NULL);
@@ -254,15 +256,16 @@ int main()
   // ------ get the actual eigenvalues and eigenvectors by lapack -------
   eigenVectorsBenchMark = colMajorA;
   colMajorBCopy = colMajorB;
-  lapack::hegv(1, 
-              lapack::Job::Vec, 
-              lapack::Uplo::Lower, 
+  dftefe::linearAlgebra::blasLapack::hegv(1, 
+              'V', 
+              'L', 
               globalSize,
               eigenVectorsBenchMark.data(), 
               globalSize,
               colMajorBCopy.data(), 
               globalSize,
-              eigenValuesBenchMark.data() );
+              eigenValuesBenchMark.data(),
+    *dftefe::linearAlgebra::LinAlgOpContextDefaults::LINALG_OP_CONTXT_HOST);
 
   // std::cout << "\neigenValuesBenchMark: ";
   //  for (auto i : eigenValuesBenchMark)
@@ -356,12 +359,18 @@ int main()
     = std::make_shared<OperatorContextA<ValueType, ValueType>> 
       (colMajorB, globalSize);
 
-  linearAlgebra::RayleighRitzEigenSolver<ValueType, ValueType, Host> rr;
+  linearAlgebra::ElpaScalapackManager elpaScala(utils::mpi::MPICommWorld,
+      numProcs, false, 32, false);
+  // without this the process grid is never built and the block size reaches
+  // ScaLAPACK as zero
+  elpaScala.processGridELPASetup(numRandomIds);
+  linearAlgebra::RayleighRitzEigenSolver<ValueType, ValueType, Host>
+    rr(numRandomIds, elpaScala, mpiPatternP2P, linAlgOpContext, true, nullptr);
 
     std::vector<ValueType> eigenValues(numRandomIds);
-    linearAlgebra::MultiVector<ValueType, Host> eigenVectors(mpiPatternP2P,linAlgOpContext,numRandomIds);
+    linearAlgebra::MultiVector<ValueType, Host> eigenVectors(eigenSubspace);
 
-    rr.solve(*opContextA, *opContextB, eigenSubspace, eigenValues, eigenVectors, true);
+    rr.solve(*opContextA, *opContextB, eigenValues, eigenVectors, true);
 
   // std::cout << "\neigenValues: ";
   //  for (auto i : eigenValues)
@@ -375,9 +384,8 @@ int main()
   linearAlgebra::MultiVector<ValueType, Host> BxEigenVectorsProjectionToBenchmark(eigenVectors, (ValueType)0);
 
   linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-      linearAlgebra::blasLapack::Layout::ColMajor,
-      linearAlgebra::blasLapack::Op::NoTrans,
-      linearAlgebra::blasLapack::Op::ConjTrans,
+      'N',
+      'C',
       globalSize,
       globalSize,
       globalSize,
@@ -410,9 +418,8 @@ int main()
           utils::mpi::MPICommWorld);
 
   linearAlgebra::blasLapack::gemm<ValueType, ValueType, Host>(
-      linearAlgebra::blasLapack::Layout::ColMajor,
-      linearAlgebra::blasLapack::Op::NoTrans,
-      linearAlgebra::blasLapack::Op::Trans,
+      'N',
+      'T',
       eigenVectors.getNumberComponents(),
       locallyOwnedSize,
       globalSize,

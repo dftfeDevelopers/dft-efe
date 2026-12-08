@@ -71,7 +71,7 @@ int main()
     // Set up Triangulation
     std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
         std::make_shared<dftefe::basis::TriangulationDealiiSerial<dim>>();
-    std::vector<unsigned int>         subdivisions = {5, 5, 5};
+    std::vector<dftefe::size_type>         subdivisions = {5, 5, 5};
     std::vector<bool>                 isPeriodicFlags(dim, false);
     std::vector<dftefe::utils::Point> domainVectors(dim, dftefe::utils::Point(dim, 0.));
 

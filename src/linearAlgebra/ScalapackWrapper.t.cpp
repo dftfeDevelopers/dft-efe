@@ -1733,35 +1733,67 @@ namespace dftefe
            */
           int         lwork  = -1;
           int         liwork = -1;
+          int         lrwork = -1;
           NumberType *eigenvectors_loc =
             (compute_eigenvectors ? eigenvectors->values.data() : nullptr);
           work.resize(1);
           iwork.resize(1);
+          rwork.resize(1);
 
-          psyevr(&jobz,
-                 &range,
-                 &uplo,
-                 &n_rows,
-                 A_loc,
-                 &submatrix_row,
-                 &submatrix_column,
-                 descriptor,
-                 &vl,
-                 &vu,
-                 &il,
-                 &iu,
-                 &m,
-                 &nz,
-                 ev.data(),
-                 eigenvectors_loc,
-                 &eigenvectors->submatrix_row,
-                 &eigenvectors->submatrix_column,
-                 eigenvectors->descriptor,
-                 work.data(),
-                 &lwork,
-                 iwork.data(),
-                 &liwork,
-                 &info);
+          // the complex routine takes a real scratch array that the real one
+          // has no parameter for, so the two argument lists differ
+          if constexpr (std::is_same<NumberType, std::complex<double>>::value)
+            psyevr(&jobz,
+                   &range,
+                   &uplo,
+                   &n_rows,
+                   A_loc,
+                   &submatrix_row,
+                   &submatrix_column,
+                   descriptor,
+                   &vl,
+                   &vu,
+                   &il,
+                   &iu,
+                   &m,
+                   &nz,
+                   ev.data(),
+                   eigenvectors_loc,
+                   &eigenvectors->submatrix_row,
+                   &eigenvectors->submatrix_column,
+                   eigenvectors->descriptor,
+                   work.data(),
+                   &lwork,
+                   rwork.data(),
+                   &lrwork,
+                   iwork.data(),
+                   &liwork,
+                   &info);
+          else
+            psyevr(&jobz,
+                   &range,
+                   &uplo,
+                   &n_rows,
+                   A_loc,
+                   &submatrix_row,
+                   &submatrix_column,
+                   descriptor,
+                   &vl,
+                   &vu,
+                   &il,
+                   &iu,
+                   &m,
+                   &nz,
+                   ev.data(),
+                   eigenvectors_loc,
+                   &eigenvectors->submatrix_row,
+                   &eigenvectors->submatrix_column,
+                   eigenvectors->descriptor,
+                   work.data(),
+                   &lwork,
+                   iwork.data(),
+                   &liwork,
+                   &info);
           if (info != 0)
             {
               scalapackError = ScalapackErrorMsg::isSuccessAndMsg(
@@ -1775,33 +1807,69 @@ namespace dftefe
 
           lwork = lworkFromWork(work);
           work.resize(lwork);
+          // the query reports the real scratch length in rwork[0]
+          if constexpr (std::is_same<NumberType, std::complex<double>>::value)
+            {
+              lrwork = lworkFromWork(rwork);
+              rwork.resize(lrwork);
+            }
           liwork = iwork[0];
           iwork.resize(liwork);
 
-          psyevr(&jobz,
-                 &range,
-                 &uplo,
-                 &n_rows,
-                 A_loc,
-                 &submatrix_row,
-                 &submatrix_column,
-                 descriptor,
-                 &vl,
-                 &vu,
-                 &il,
-                 &iu,
-                 &m,
-                 &nz,
-                 ev.data(),
-                 eigenvectors_loc,
-                 &eigenvectors->submatrix_row,
-                 &eigenvectors->submatrix_column,
-                 eigenvectors->descriptor,
-                 work.data(),
-                 &lwork,
-                 iwork.data(),
-                 &liwork,
-                 &info);
+          // the complex routine takes a real scratch array that the real one
+          // has no parameter for, so the two argument lists differ
+          if constexpr (std::is_same<NumberType, std::complex<double>>::value)
+            psyevr(&jobz,
+                   &range,
+                   &uplo,
+                   &n_rows,
+                   A_loc,
+                   &submatrix_row,
+                   &submatrix_column,
+                   descriptor,
+                   &vl,
+                   &vu,
+                   &il,
+                   &iu,
+                   &m,
+                   &nz,
+                   ev.data(),
+                   eigenvectors_loc,
+                   &eigenvectors->submatrix_row,
+                   &eigenvectors->submatrix_column,
+                   eigenvectors->descriptor,
+                   work.data(),
+                   &lwork,
+                   rwork.data(),
+                   &lrwork,
+                   iwork.data(),
+                   &liwork,
+                   &info);
+          else
+            psyevr(&jobz,
+                   &range,
+                   &uplo,
+                   &n_rows,
+                   A_loc,
+                   &submatrix_row,
+                   &submatrix_column,
+                   descriptor,
+                   &vl,
+                   &vu,
+                   &il,
+                   &iu,
+                   &m,
+                   &nz,
+                   ev.data(),
+                   eigenvectors_loc,
+                   &eigenvectors->submatrix_row,
+                   &eigenvectors->submatrix_column,
+                   eigenvectors->descriptor,
+                   work.data(),
+                   &lwork,
+                   iwork.data(),
+                   &liwork,
+                   &info);
 
           if (info != 0)
             {

@@ -5,6 +5,7 @@
 #include <basis/CFEBasisDofHandlerDealii.h>
 #include <basis/CFEConstraintsLocalDealii.h>
 #include <basis/CFEBasisDataStorageDealii.h>
+#include <linearAlgebra/LinAlgOpContext.h>
 #include <quadrature/QuadratureAttributes.h>
 #include <utils/Point.h>
 #include <utils/TypeConfig.h>
@@ -19,13 +20,23 @@
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/base/quadrature_lib.h>
+#include <utils/MPIWrapper.h>
 
 int main()
 {
+
+  // the library needs a communicator even here, so MPI is brought up before
+  // anything that reaches it
+  int mpiInitFlag = 0;
+  dftefe::utils::mpi::MPIInitialized(&mpiInitFlag);
+  if(!mpiInitFlag)
+  {
+    dftefe::utils::mpi::MPIInit(NULL, NULL);
+  }
   const unsigned int dim = 3;
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiSerial<dim>>();
-  std::vector<unsigned int>         subdivisions = {1, 1, 1};
+  std::vector<dftefe::size_type>         subdivisions = {1, 1, 1};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
@@ -59,8 +70,13 @@ int main()
 
   // Set up the FE Basis Data Storage
 
+  std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
+    std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
+    <dftefe::utils::MemorySpace::HOST>>(0);
+
   dftefe::basis::CFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim> 
-    feBasisData (dofHandler, quadAttr, basisAttrMap);
+    feBasisData (dofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // evaluate basis data
     feBasisData.evaluateBasisData(quadAttr, basisAttrMap);
@@ -68,7 +84,6 @@ int main()
   const dftefe::utils::MemoryStorage<double, dftefe::utils::MemorySpace::HOST> &shapeFuncValue =
     feBasisData.getBasisDataInAllCells();
 
-  auto it = shapeFuncValue.begin();
  for (auto it = shapeFuncValue.begin(); it != shapeFuncValue.end(); it++)
    {
      std::cout<<" value = "<<*it<<"\n";
@@ -121,18 +136,29 @@ int main()
   auto cell = dealiiDofHandler.begin_active();
   dealiiFeVal.reinit(cell);
 
+  // the storage runs quadrature point slowest and node fastest, so the
+  // entry is indexed rather than walked with one running iterator
   for ( unsigned int iNode = 0 ; iNode < dofs_per_cell ; iNode++)
     {
       for ( unsigned int jQuad = 0; jQuad < quadSize ; jQuad ++)
         {
-          if ( std::abs(dealiiFeVal.shape_value(iNode, jQuad) - *it) > 1e-6 )
+          if ( std::abs(dealiiFeVal.shape_value(iNode, jQuad) -
+                        *(shapeFuncValue.begin() + jQuad * dofs_per_cell +
+                          iNode)) > 1e-6 )
             {
               testPass  = false  ;
             }
-          it++;
         }
     }
 
   std::cout<<" test status = "<<testPass<<"\n";
-  return testPass;
+
+  int mpiFinalFlag = 0;
+  dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
+  if(!mpiFinalFlag)
+  {
+    dftefe::utils::mpi::MPIFinalize();
+  }
+
+  return testPass ? 0 : 1;
 }

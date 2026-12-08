@@ -235,6 +235,30 @@ namespace dftefe
                     MultiVectorProductSpace<ValueType2, memorySpace> &Y,
                     LinAlgOpContext<memorySpace> &                    context);
 
+      // Plain MultiVector twins of the two calls above, for a caller whose
+      // wavefunctions carry no product-space structure. They are the S=1 case,
+      // so the whole component count is the single space.
+
+      template <typename ValueType1,
+                typename ValueType2,
+                utils::MemorySpace memorySpace>
+      static void
+      copyToBatch(const MultiVector<ValueType1, memorySpace> &X,
+                  size_type                                   srcStart,
+                  size_type                                   numVecBatch,
+                  MultiVector<ValueType2, memorySpace> &      Xbatch,
+                  LinAlgOpContext<memorySpace> &              context);
+
+      template <typename ValueType1,
+                typename ValueType2,
+                utils::MemorySpace memorySpace>
+      static void
+      copyFromBatch(const MultiVector<ValueType1, memorySpace> &Ybatch,
+                    size_type                                   dstStart,
+                    size_type                                   numVecBatch,
+                    MultiVector<ValueType2, memorySpace> &      Y,
+                    LinAlgOpContext<memorySpace> &              context);
+
     }; // class MultiVectorOps
 
   } // namespace linearAlgebra

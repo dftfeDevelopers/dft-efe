@@ -35,6 +35,8 @@
 #include <utils/MPIWrapper.h>
 #include <utils/Profiler.h>
 #include <algorithm>
+#include <fstream>
+#include <iomanip>
 #include <complex>
 #include <iostream>
 #include <map>
@@ -596,6 +598,76 @@ namespace dftefe
               derivative /= fdParams.gridSize;
 
               rootCout << "\n  force: " << -derivative << "\n";
+            }
+        }
+
+      // The file a system test's reference is a copy of. Every value is
+      // read back through the public interface after the solve, so nothing
+      // is carried through the SCF path on the test's behalf. The counts
+      // come from the basis rather than the solve, so a reference catches
+      // discretisation drift and not only energy drift.
+      if (outputParams.writeSummary && solverMode == SolverMode::GS)
+        {
+          const std::shared_ptr<
+            const basis::FEBasisDofHandler<ValueTypeWaveFunctionCoeff,
+                                           memorySpace,
+                                           dim>>
+            waveFnDofHandler =
+              basisSetup.getEigenSolveDofHandlers().begin()->second;
+
+          // the quadrature container holds this process's cells, so the
+          // point count is a local one until it is reduced
+          size_type numQuadPoints = basisSetup
+                                      .getQuadratureRuleContainer(
+                                        "EXCHamiltonian")
+                                      ->nQuadraturePoints();
+          utils::mpi::MPIAllreduce<utils::MemorySpace::HOST>(
+            utils::mpi::MPIInPlace,
+            &numQuadPoints,
+            1,
+            utils::mpi::Types<size_type>::getMPIDatatype(),
+            utils::mpi::MPISum,
+            comm);
+
+          if (rank == 0)
+            {
+              std::ofstream summary("dftefe_summary.json");
+              summary << std::scientific << std::setprecision(16);
+              summary << "{\n";
+              summary << "  \"groundStateEnergy\": "
+                      << ksdftSetup->getKohnShamDFT().getGroundStateEnergy()
+                      << ",\n";
+              summary << "  \"freeEnergy\": "
+                      << ksdftSetup->getKohnShamDFT().getFreeEnergy()
+                      << ",\n";
+              summary << "  \"kineticEnergy\": "
+                      << ksdftSetup->getKohnShamDFT()
+                           .getHamitonianKin()
+                           ->getEnergy()
+                      << ",\n";
+              summary << "  \"electrostaticEnergy\": "
+                      << ksdftSetup->getKohnShamDFT()
+                           .getHamitonianElec()
+                           ->getEnergy()
+                      << ",\n";
+              summary << "  \"xcEnergy\": "
+                      << ksdftSetup->getKohnShamDFT()
+                           .getHamitonianXC()
+                           ->getEnergy()
+                      << ",\n";
+              summary << "  \"numberWaveFunctionDofs\": "
+                      << waveFnDofHandler->nGlobalNodes() << ",\n";
+              summary << "  \"numberElectrostaticsDofs\": "
+                      << basisSetup.getElectrostaticsDofHandler()
+                           ->nGlobalNodes()
+                      << ",\n";
+              summary << "  \"numberCells\": "
+                      << waveFnDofHandler->nGlobalCells() << ",\n";
+              summary << "  \"numberQuadraturePoints\": " << numQuadPoints
+                      << ",\n";
+              summary << "  \"numberKPoints\": "
+                      << basisSetup.getKPoints().size() << "\n";
+              summary << "}\n";
             }
         }
 

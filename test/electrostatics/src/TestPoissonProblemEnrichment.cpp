@@ -1,3 +1,7 @@
+#include <utils/Exceptions.h>
+#include <cmath>
+#include <sstream>
+#include <iomanip>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -128,26 +132,16 @@ int main()
   int numProcs;
   dftefe::utils::mpi::MPICommSize(comm, &numProcs);
 
-  int blasQueue = 0;
-  int lapackQueue = 0;
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::BlasQueue
-    <dftefe::utils::MemorySpace::HOST>> blasQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::BlasQueue
-        <dftefe::utils::MemorySpace::HOST>>(blasQueue);
-  std::shared_ptr<dftefe::linearAlgebra::blasLapack::LapackQueue
-    <dftefe::utils::MemorySpace::HOST>> lapackQueuePtr = std::make_shared
-      <dftefe::linearAlgebra::blasLapack::LapackQueue
-        <dftefe::utils::MemorySpace::HOST>>(lapackQueue);
   std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext = 
+    <dftefe::utils::MemorySpace::HOST>> linAlgOpContext =
     std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <dftefe::utils::MemorySpace::HOST>>(blasQueuePtr, lapackQueuePtr);
+    <dftefe::utils::MemorySpace::HOST>>(0);
 
   // Set up Triangulation
   const unsigned int dim = 3;
   std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiParallel<dim>>(comm);
-  std::vector<unsigned int>         subdivisions = {20, 20, 20};
+  std::vector<dftefe::size_type>         subdivisions = {20, 20, 20};
   std::vector<bool>                 isPeriodicFlags(dim, false);
   std::vector<dftefe::utils::Point> domainVectors(dim,
                                                   dftefe::utils::Point(dim, 0.0));
@@ -157,7 +151,9 @@ int main()
   double zmax = 20.0;
   double rc = 0.5;
   unsigned int numComponents = 1;
-  double hMin = 1e6;
+  // measured: refining to about rc/2 takes the relative L2 error from
+  // 7.3e-2 to 1.3e-4, so the smeared charge needs the resolution
+  double hMin = rc;
   dftefe::size_type maxIter = 2e7;
   double absoluteTol = 1e-10;
   double relativeTol = 1e-12;
@@ -218,17 +214,23 @@ int main()
   std::map<std::string, std::string> atomSymbolToFilename;
   for (auto i:atomSymbol )
   {
-      atomSymbolToFilename[i] = sourceDir + i + ".xml";
+      atomSymbolToFilename[i] = sourceDir + i + ".json";
   }
 
-  std::vector<std::string> fieldNames{"vnuclear"};
-  std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR", "r" };
+  std::vector<std::string> fieldNames{"vtotal"};
+  std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" };
+  std::map<std::string, std::string> additionalParams{
+    {"rcsmear", "0.5"},
+    {"vTotCutOffSmoothness", "1.5,1.0"}};
   std::shared_ptr<dftefe::atoms::AtomSphericalDataContainer>  atomSphericalDataContainer = 
-      std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(atomSymbolToFilename,
+      std::make_shared<dftefe::atoms::AtomSphericalDataContainer>(
+      dftefe::atoms::AtomSphericalDataType::ENRICHMENT,
+      atomSymbolToFilename,
                                                       fieldNames,
-                                                      metadataNames);
+                                                      metadataNames,
+                                                      additionalParams);
 
-  std::string fieldName = "vnuclear";
+  std::string fieldName = "vtotal";
   double atomPartitionTolerance = 1e-6;
 
   int flag = 1;
@@ -279,6 +281,13 @@ int main()
 
 
   unsigned int feOrder = 3;
+  std::shared_ptr<const dftefe::basis::FEBasisDofHandler
+    <double, dftefe::utils::MemorySpace::HOST, dim>>
+    cfeBasisDofHandlerForECI = std::make_shared<
+    dftefe::basis::CFEBasisDofHandlerDealii
+    <double, dftefe::utils::MemorySpace::HOST, dim>>
+    (triangulationBase, feOrder, comm);
+
   std::shared_ptr<dftefe::basis::EnrichmentClassicalInterfaceSpherical
                           <double,
                                                                        double,
@@ -288,7 +297,7 @@ int main()
                           <double,
                                                                                                                     double,
                                                                                                                     dftefe::utils::MemorySpace::HOST,
-                                                                                                                    dim>>(triangulationBase,
+                                                                                                                    dim>>(cfeBasisDofHandlerForECI,
                           atomSphericalDataContainer,
                           atomPartitionTolerance,
                           atomSymbol,
@@ -299,7 +308,7 @@ int main()
   // initialize the basis Manager
   std::shared_ptr<dftefe::basis::FEBasisDofHandler<double, dftefe::utils::MemorySpace::HOST,dim>> basisDofHandler =  
     std::make_shared<dftefe::basis::EFEBasisDofHandlerDealii<double, double,dftefe::utils::MemorySpace::HOST,dim>>(
-      enrichClassIntfce, feOrder, comm);
+      enrichClassIntfce, comm);
 
   std::map<dftefe::global_size_type, dftefe::utils::Point> dofCoords;
   basisDofHandler->getBasisCenters(dofCoords);
@@ -314,7 +323,7 @@ int main()
 
   dftefe::basis::BasisStorageAttributesBoolMap basisAttrMap;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreValues] = true;
-  basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradient] = false;
+  basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradient] = true;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreHessian] = false;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreOverlap] = false;
   basisAttrMap[dftefe::basis::BasisStorageAttributes::StoreGradNiGradNj] = true;
@@ -323,7 +332,7 @@ int main()
   // Set up the FE Basis Data Storage
   std::shared_ptr<dftefe::basis::FEBasisDataStorage<double, dftefe::utils::MemorySpace::HOST>> feBasisData =
     std::make_shared<dftefe::basis::EFEBasisDataStorageDealii<double, double, dftefe::utils::MemorySpace::HOST,dim>>
-    (basisDofHandler, quadAttr, basisAttrMap);
+    (basisDofHandler, quadAttr, basisAttrMap, *linAlgOpContext);
 
   // // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
@@ -410,7 +419,7 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
         quadId = quadId + 1;
       }
       double *b = a.data();
-      quadValuesContainer.setCellQuadValues<dftefe::utils::MemorySpace::HOST> (i, iComp, b);
+      quadValuesContainer.setCellValues<dftefe::utils::MemorySpace::HOST>(i, b);
     }
   }
 
@@ -427,7 +436,8 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
                                                     quadValuesContainer,
                                                     dftefe::linearAlgebra::PreconditionerType::JACOBI ,
                                                     linAlgOpContext,
-                                                    50);
+                                                    50,
+                                                    numComponents);
 
   dftefe::linearAlgebra::LinearAlgebraProfiler profiler;
 
@@ -459,7 +469,7 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
         quadId = quadId + 1;
       }
       double *b = a.data();
-      quadValuesContainerAnalytical.setCellQuadValues<dftefe::utils::MemorySpace::HOST> (i, iComp, b);
+      quadValuesContainerAnalytical.setCellValues<dftefe::utils::MemorySpace::HOST>(i, b);
     }
   }
 
@@ -469,13 +479,18 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
   auto iter2 = quadValuesContainerNumerical.begin();
   dftefe::size_type numQuadraturePoints = quadRuleContainer->nQuadraturePoints();
   const std::vector<double> JxW = quadRuleContainer->getJxW();
-  std::vector<double> integral(1, 0.0), mpiReducedIntegral(integral.size(), 0.0);
+  std::vector<double> integral(5, 0.0), mpiReducedIntegral(integral.size(), 0.0);
   const std::vector<dftefe::utils::Point> & locQuadPoints = quadRuleContainer->getRealPoints();
   int count = 0;
 
   for (unsigned int i = 0 ; i < numQuadraturePoints ; i++ )
   {
       integral[0] += std::pow((*(i+iter1) - *(i+iter2)),2) * JxW[i];
+      integral[1] += std::pow(*(i+iter1),2) * JxW[i];
+      integral[2] += JxW[i];
+      integral[3] += std::pow(*(i+iter2),2) * JxW[i];
+      integral[4] += std::pow(potential(locQuadPoints[i],
+                                        atomCoordinatesVec, rc),2) * JxW[i];
       if(std::abs(*(i+iter1) - *(i+iter2)) > 1e-2)
       {
         count = count + 1;
@@ -494,6 +509,31 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
         comm);
 
   std::cout << "The integral L2 norm of potential: " << std::sqrt(mpiReducedIntegral[0]) << "\n";
+
+  // the absolute error says nothing without the size of the potential it
+  // is measured against, so the check is on the relative norm
+  // diagnostics: the volume must come to 20^3 = 8000 if the rule covers
+  // the domain, and the analytic norm to about 12.32
+  std::cout << std::setprecision(16)
+            << "Quadrature volume (exact 8000): " << mpiReducedIntegral[2]
+            << "\nAnalytic L2 norm (exact 12.32): "
+            << std::sqrt(mpiReducedIntegral[1])
+            << "\nNumerical L2 norm: " << std::sqrt(mpiReducedIntegral[3])
+            << "\nAnalytic L2 norm, evaluated directly (exact 12.32): "
+            << std::sqrt(mpiReducedIntegral[4])
+            << "\n" << std::flush;
+
+  double relativeL2Error =
+    std::sqrt(mpiReducedIntegral[0] / mpiReducedIntegral[1]);
+  std::cout << std::setprecision(16) << "Relative L2 error of potential: "
+            << relativeL2Error << "\n" << std::flush;
+
+  std::ostringstream relativeL2ErrorMsg;
+  relativeL2ErrorMsg << std::setprecision(16)
+    << "The enriched Poisson solution does not match the analytic "
+    << "potential. Relative L2 error is " << relativeL2Error;
+  dftefe::utils::throwException(relativeL2Error < 1e-3,
+                                relativeL2ErrorMsg.str());
 
   int mpiFinalFlag = 0;
   dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);

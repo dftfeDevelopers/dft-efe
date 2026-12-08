@@ -25,7 +25,10 @@
 
 #include<utils/Exceptions.h>
 #include<atoms/AtomSphericalData.h>
+#include<atoms/AtomSphericalDataEnrichmentJSON.h>
+#include<atoms/SphericalHarmonicFunctions.h>
 #include<string>
+#include<map>
 #include<iostream>
 int main()
 {
@@ -58,7 +61,12 @@ int main()
   std::vector<std::string> fieldNames{ "density", "vhartree", "orbital" }; //, "vnuclear", "vtotal",
   std::vector<std::string> metadataNames{ "symbol", "Z", "charge", "NR" }; // , "r"
   std::vector<int> qNumbers{0, 0, 0};
-  dftefe::atoms::AtomSphericalDataEnrichmentJSON atomTest(atomFileName, fieldNames, metadataNames);
+  dftefe::atoms::SphericalHarmonicFunctions sphericalHarmonicFunc(false);
+  // the file carries no eigVecsCutoff or eigVecsSmoothness, so the reader
+  // falls back to its heuristics, and those are only defined once it knows
+  // the calculation type
+  std::map<std::string, std::string> additionalParams{{"PSP/AE", "PSP"}};
+  dftefe::atoms::AtomSphericalDataEnrichmentJSON atomTest(atomFileName, fieldNames, metadataNames, sphericalHarmonicFunc, additionalParams);
   auto sphericalDataObj = atomTest.getSphericalData("vhartree", qNumbers);
   std::vector<double> pointvec{0, 0, 2.};
   std::vector<double> originvec{0. ,0. ,0.};
