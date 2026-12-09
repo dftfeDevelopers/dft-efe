@@ -26,6 +26,14 @@
 /*
 * Check for the rayleigh ritz class
 */
+// What is tested: the Rayleigh Ritz eigensolver against a dense lapack
+// solve of the same pair, real double.
+
+// Passes if: the eigenvectors match the benchmark projection to 1e-12 and
+// every sampled eigenvalue matches the benchmark to 1e-12. Rayleigh Ritz
+// diagonalises exactly within the given subspace, so both are equalities
+// rather than approximations. The verdict is reduced across ranks.
+
 
 #include <linearAlgebra/BlasLapack.h>
 #include <linearAlgebra/Defaults.h>
@@ -435,8 +443,12 @@ int main()
 
   dftefe::utils::mpi::MPIBarrier(utils::mpi::MPICommWorld);
 
-  bool isEigenVectorsSame = false;
-  bool isEigenValuesSame = false;
+  // both flags start true and the loops can only clear them, so a
+  // mismatch cannot be undone by a later entry that agrees
+  const double eigenValueTolerance = 1e-12;
+
+  bool isEigenVectorsSame = true;
+  bool isEigenValuesSame = true;
   for(size_type i = 0; i < locallyOwnedSize; ++i)
    {
     for(size_type j = 0 ; j < BxEigenVectorsProjectionToBenchmark.getNumberComponents(); j++)
@@ -448,33 +460,54 @@ int main()
                             " mismatch of entries";
           std::cout << msg << "\n";
           isEigenVectorsSame = false;
-          throw std::runtime_error(msg);
       }
-      else
-        isEigenVectorsSame = true;
     }
    }
 
   dftefe::utils::mpi::MPIBarrier(utils::mpi::MPICommWorld);
    for(size_type i = 0 ; i < numRandomIds ; i++)
    {
-    if(eigenValuesBenchMark[randomIds[i]]-eigenValues[i] > 1e-12)
+    if(std::fabs(eigenValuesBenchMark[randomIds[i]]-eigenValues[i]) >
+       eigenValueTolerance)
     {
+      std::cout << "eigenvalue " << randomIds[i] << " is "
+                << eigenValues[i] << " against benchmark "
+                << eigenValuesBenchMark[randomIds[i]] << "\n";
       isEigenValuesSame = false;
-    }
-    else
-    {
-      isEigenValuesSame = true;
-      break;
     }
    }
    dftefe::utils::mpi::MPIBarrier(utils::mpi::MPICommWorld);
 
-   if(isEigenVectorsSame && isEigenValuesSame)
-   {
-    std::cout << "Hurray!! EigenVectors and EigenValues are same from lapack and rayleigh ritz.\n";
-   }
+  // run test
+  bool testPass = false;
+  {
+    // a rank that fails locally must fail the whole test, so the flags are
+    // reduced over every rank before they are combined
+    int localPass  = (isEigenVectorsSame && isEigenValuesSame) ? 1 : 0;
+    int globalPass = 0;
+    utils::mpi::MPIAllreduce<utils::MemorySpace::HOST>(
+      &localPass,
+      &globalPass,
+      1,
+      utils::mpi::MPIInt,
+      utils::mpi::MPIMin,
+      utils::mpi::MPICommWorld);
+
+    std::cout << "eigenvectors same " << isEigenVectorsSame
+              << ", eigenvalues same " << isEigenValuesSame
+              << ", all ranks pass " << globalPass << "\n";
+
+    if (globalPass == 1)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
 
   utils::mpi::MPIFinalize();
+  return testPass ? 0 : 1;
+#else
+  return 0;
 #endif 
 }

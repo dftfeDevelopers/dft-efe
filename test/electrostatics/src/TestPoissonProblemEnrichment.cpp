@@ -1,3 +1,11 @@
+// What is tested: a Poisson solve for a smeared nuclear charge on an
+// enriched basis.
+
+// Passes if: the relative L2 error of the potential is within 1e-3. The
+// mesh is refined around the atom down to hMin = rc, giving 4700 cells;
+// unrefined, the smeared charge is under resolved and the error is 7.3e-2,
+// so the refinement is load bearing rather than incidental.
+
 #include <utils/Exceptions.h>
 #include <cmath>
 #include <sstream>
@@ -528,12 +536,23 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
   std::cout << std::setprecision(16) << "Relative L2 error of potential: "
             << relativeL2Error << "\n" << std::flush;
 
-  std::ostringstream relativeL2ErrorMsg;
-  relativeL2ErrorMsg << std::setprecision(16)
-    << "The enriched Poisson solution does not match the analytic "
-    << "potential. Relative L2 error is " << relativeL2Error;
-  dftefe::utils::throwException(relativeL2Error < 1e-3,
-                                relativeL2ErrorMsg.str());
+  // run test
+  bool testPass = false;
+  {
+    const double relativeL2ErrorTolerance = 1e-3;
+
+    std::cout << std::setprecision(16)
+              << "relative L2 error " << relativeL2Error << " tolerance "
+              << relativeL2ErrorTolerance << "\n";
+
+    if (relativeL2Error < relativeL2ErrorTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
 
   int mpiFinalFlag = 0;
   dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
@@ -541,4 +560,6 @@ std::shared_ptr<dftefe::quadrature::QuadratureRule> quadRule =
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

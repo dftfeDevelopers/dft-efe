@@ -24,6 +24,17 @@
 */
 
 // For the Base class
+// What is tested: EnrichmentIdsPartition, in particular whether the ghost
+// enrichment ids a rank lists are really owned elsewhere. Ownership is a
+// contiguous range per rank, so this cannot be judged from one rank alone.
+
+// Passes if: the owned range is well formed, agrees with
+// nLocallyOwnedEnrichmentIds and stays within the total; the owned ranges
+// of all ranks tile [0, nTotalEnrichmentIds) with every id owned exactly
+// once, which is checked by summing each rank's marks across all ranks;
+// and every ghost id is in range, lies outside this rank's own range, and
+// the ghost list is strictly increasing so it holds no duplicates.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/AtomIdsPartition.h>
@@ -216,6 +227,76 @@ int main()
         enrichmentIdsPartition->ghostEnrichmentIds();
     for(auto i:ghosteid ) { std::cout<<i<<"\n";}
 
+  // run test
+  bool testPass = false;
+  {
+    const dftefe::global_size_type nTotalEnrichmentIds =
+      enrichmentIdsPartition->nTotalEnrichmentIds();
+
+    bool rangeWellFormed =
+      (localeid.second >= localeid.first &&
+       localeid.second <= nTotalEnrichmentIds &&
+       localeid.second - localeid.first ==
+         enrichmentIdsPartition->nLocallyOwnedEnrichmentIds());
+
+    // each rank marks its own range, the marks are summed over all ranks,
+    // and a correct partition leaves every id owned exactly once
+    std::vector<dftefe::global_size_type> ownedCount(0);
+    ownedCount.resize(nTotalEnrichmentIds, 0);
+    for (dftefe::global_size_type i = localeid.first;
+         i < localeid.second && i < nTotalEnrichmentIds; i++)
+      ownedCount[i] = 1;
+
+    std::vector<dftefe::global_size_type> ownedCountGlobal(0);
+    ownedCountGlobal.resize(nTotalEnrichmentIds, 0);
+
+    dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+      ownedCount.data(),
+      ownedCountGlobal.data(),
+      nTotalEnrichmentIds,
+      dftefe::utils::mpi::MPIUnsignedLong,
+      dftefe::utils::mpi::MPISum,
+      mpi_communicator);
+
+    bool ownedExactlyOnce = true;
+    for (dftefe::global_size_type i = 0; i < nTotalEnrichmentIds; i++)
+    {
+      if (ownedCountGlobal[i] != 1)
+        ownedExactlyOnce = false;
+    }
+
+    // a ghost is an id this rank needs but another rank owns, so it must
+    // lie outside the local range, and the list must not repeat itself
+    bool ghostsValid = true;
+    for (dftefe::size_type i = 0; i < ghosteid.size(); i++)
+    {
+      if (ghosteid[i] >= nTotalEnrichmentIds)
+        ghostsValid = false;
+      else if (ghosteid[i] >= localeid.first &&
+               ghosteid[i] < localeid.second)
+        ghostsValid = false;
+      else if (ownedCountGlobal[ghosteid[i]] != 1)
+        ghostsValid = false;
+
+      if (i > 0 && ghosteid[i] <= ghosteid[i-1])
+        ghostsValid = false;
+    }
+
+    std::cout << "\ntotal enrichment ids " << nTotalEnrichmentIds
+              << ", owned range [" << localeid.first << ", "
+              << localeid.second << "), ghosts " << ghosteid.size()
+              << ", range well formed " << rangeWellFormed
+              << ", owned exactly once " << ownedExactlyOnce
+              << ", ghosts valid " << ghostsValid << "\n";
+
+    if (rangeWellFormed && ownedExactlyOnce && ghostsValid)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
     // std::cout<<"\nenrichmentIdToNewAtomIdMap:\n";
     // std::map<dftefe::size_type,dftefe::size_type> eidtonatomid =
     //     enrichmentIdsPartition->enrichmentIdToNewAtomIdMap();
@@ -226,4 +307,6 @@ int main()
     //     enrichmentIdsPartition->enrichmentIdToQuantumIdMap();
     // for(auto i:eidtoqid ) { std::cout<<i.first<<"->"<<i.second<<"\n";} 
 
+
+  return testPass ? 0 : 1;
 }

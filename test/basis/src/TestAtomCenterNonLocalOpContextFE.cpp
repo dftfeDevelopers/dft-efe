@@ -28,8 +28,13 @@
 #include <deal.II/fe/mapping_q1.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <iostream>
+#include <cmath>
 #include <basis/AtomCenterNonLocalOpContextFE.h>
 
+// What is tested: the ONCV nonlocal projector operator applied to a constant
+// field, through AtomCenterNonLocalOpContextFE with two Cu atoms.
+// Passes if: the output is nonzero near the atoms and exactly zero far from
+// both of them, over a non-empty set of far dofs.
 int main()
 {
   std::cout<<" Entering test CFE overlap matrix \n";
@@ -244,6 +249,78 @@ int main()
 
     std::cout <<X->l2Norms()[0] << "," << Y->l2Norms()[0] << "\n";
 
+  // run test
+  bool testPass = false;
+
+  const double nearRadius            = 3.0;
+  const double farRadius             = 6.0;
+  const double nonLocalZeroTolerance = 1e-12;
+
+  // the operator is a sum of projectors localized on the two atoms, so its
+  // output must be nonzero near them and exactly zero far from both
+  double       maxNearMagnitude = 0.0;
+  double       maxFarMagnitude  = 0.0;
+  unsigned int numFarDofs       = 0;
+  for (dftefe::size_type iDof = 0; iDof < Y->locallyOwnedSize(); iDof++)
+  {
+    basisManager->getBasisCenters(iDof, nodeLoc);
+    double minDistanceToAtom = 0.0;
+    for (unsigned int iAtom = 0; iAtom < atomCoordinatesVec.size(); iAtom++)
+    {
+      double distanceToAtom = 0.0;
+      for (unsigned int j = 0; j < dim; j++)
+        distanceToAtom +=
+          std::pow(nodeLoc[j] - atomCoordinatesVec[iAtom][j], 2);
+      distanceToAtom = std::sqrt(distanceToAtom);
+      if (iAtom == 0 || distanceToAtom < minDistanceToAtom)
+        minDistanceToAtom = distanceToAtom;
+    }
+    if (minDistanceToAtom < nearRadius)
+      maxNearMagnitude =
+        std::max(maxNearMagnitude, std::abs(*(Y->begin() + iDof)));
+    if (minDistanceToAtom > farRadius)
+    {
+      numFarDofs      = numFarDofs + 1;
+      maxFarMagnitude =
+        std::max(maxFarMagnitude, std::abs(*(Y->begin() + iDof)));
+    }
+  }
+
+  double globalMaxNearMagnitude = 0.0, globalMaxFarMagnitude = 0.0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &maxNearMagnitude,
+    &globalMaxNearMagnitude,
+    1,
+    dftefe::utils::mpi::MPIDouble,
+    dftefe::utils::mpi::MPIMax,
+    comm);
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &maxFarMagnitude,
+    &globalMaxFarMagnitude,
+    1,
+    dftefe::utils::mpi::MPIDouble,
+    dftefe::utils::mpi::MPIMax,
+    comm);
+
+  int globalNumFarDofs = 0, localNumFarDofs = (int)numFarDofs;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localNumFarDofs,
+    &globalNumFarDofs,
+    1,
+    dftefe::utils::mpi::MPIInt,
+    dftefe::utils::mpi::MPISum,
+    comm);
+
+  std::cout << "max |Y| within " << nearRadius << " of an atom: "
+            << globalMaxNearMagnitude << "\n";
+  std::cout << "max |Y| beyond " << farRadius << " from both atoms: "
+            << globalMaxFarMagnitude << " over " << globalNumFarDofs
+            << " dofs\n";
+
+  if (globalMaxNearMagnitude > nonLocalZeroTolerance &&
+      globalMaxFarMagnitude < nonLocalZeroTolerance && globalNumFarDofs > 0)
+    testPass = true;
+
   //gracefully end MPI
 
   int mpiFinalFlag = 0;
@@ -252,4 +329,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

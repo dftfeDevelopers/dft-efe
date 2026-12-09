@@ -1,3 +1,12 @@
+// What is tested: an adaptive quadrature rule built for log|x| over a
+// 10 x 10 x 10 box, alongside the plain gauss rule it refines.
+
+// Passes if: the weights of both rules sum to the box volume 1000 to 1e-8,
+// and the adaptive rule has strictly more points than the gauss one. The
+// volume must come out right whatever function drove the refinement, and
+// log|x| is singular inside the box, so a rule that refined nowhere would
+// otherwise pass unnoticed.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/CellMappingBase.h>
@@ -8,6 +17,12 @@
 #include <quadrature/QuadratureRuleGauss.h>
 #include <quadrature/QuadratureRuleContainer.h>
 #include <utils/Point.h>
+#include <iostream>
+#include <string>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <utils/Exceptions.h>
 #include <utils/TypeConfig.h>
 #include <utils/Function.h>
 #include <utils/ScalarSpatialFunction.h>
@@ -109,6 +124,42 @@ main()
     adaptiveQuadratureContainer.nQuadraturePoints();
   std::cout << "Number of adaptive quad points:" << numAdaptiveQuadPoints
             << std::endl;
+
+  // run test
+  bool testPass = false;
+  {
+    const double domainVolumeExpected = 10.0 * 10.0 * 10.0;
+    const double volumeTolerance      = 1e-8;
+
+    double adaptiveVolume = 0.0;
+    const std::vector<double> &adaptiveJxW =
+      adaptiveQuadratureContainer.getJxW();
+    for (dftefe::size_type i = 0; i < adaptiveJxW.size(); i++)
+      adaptiveVolume = adaptiveVolume + adaptiveJxW[i];
+
+    double gaussVolume = 0.0;
+    const std::vector<double> &gaussJxW = quadratureRuleContainer.getJxW();
+    for (dftefe::size_type i = 0; i < gaussJxW.size(); i++)
+      gaussVolume = gaussVolume + gaussJxW[i];
+
+    std::cout << std::setprecision(16)
+              << "gauss volume " << gaussVolume << ", adaptive volume "
+              << adaptiveVolume << ", expected " << domainVolumeExpected
+              << " to " << volumeTolerance << "; adaptive points "
+              << numAdaptiveQuadPoints << ", gauss points "
+              << quadratureRuleContainer.nQuadraturePoints() << "\n";
+
+    if (std::abs(gaussVolume - domainVolumeExpected) < volumeTolerance &&
+        std::abs(adaptiveVolume - domainVolumeExpected) < volumeTolerance &&
+        numAdaptiveQuadPoints >
+          quadratureRuleContainer.nQuadraturePoints())
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
   // for (; it != triangulationBase->endLocal(); ++it)
   //{
   //  std::vector<dftefe::utils::Point> points(0, dftefe::utils::Point(3, 0.0));
@@ -141,4 +192,6 @@ main()
 
   delete mapping;
   delete parentToChildCellsManager;
+
+  return testPass ? 0 : 1;
 }

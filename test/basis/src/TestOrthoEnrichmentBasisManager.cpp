@@ -1,3 +1,14 @@
+// What is tested: two implementations of the orthogonalised EFE basis
+// overlap matrix, the one the overlap operator builds and the one the
+// basis data storage holds, against each other.
+
+// Passes if: every entry of the two agrees to 1e-12. Both are assembled
+// from the same quadrature and the same basis, so they should agree to
+// roundoff rather than approximately. The largest difference is printed so
+// the bound can be judged against what a run actually produces.
+#include <cmath>
+#include <iomanip>
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -326,15 +337,37 @@ int main()
     const dftefe::utils::MemoryStorage<double, dftefe::utils::MemorySpace::HOST> &s2 = overlapOperator->getBasisOverlapInAllCells();
     const dftefe::utils::MemoryStorage<double, dftefe::utils::MemorySpace::HOST> &s3 = feBasisData->getBasisOverlapInAllCells();
 
+    // run test
+    const double overlapTolerance = 1e-12;
+
+    bool overlapMatches = true;
+    double maxOverlapDiff = 0.0;
     auto j = s2.begin();
     for (auto i = s3.begin() ; i != s3.end() ; i++ )
     {
-      if( *i - *j > 1e-12 )
-        dftefe::utils::throwException(
-          false,
-          "No match In the The EFE Basis Ovelap Implementations. ");
+      // the comparison was one sided, so an entry below its counterpart
+      // passed however far below it was
+      double overlapDiff = std::abs(*i - *j);
+      if( overlapDiff > maxOverlapDiff )
+        maxOverlapDiff = overlapDiff;
+      if( overlapDiff > overlapTolerance )
+        overlapMatches = false;
       j++;
     }
+
+    bool testPass = false;
+    {
+      std::cout << std::setprecision(16)
+                << "largest overlap difference " << maxOverlapDiff
+                << " tolerance " << overlapTolerance << "\n";
+
+      if (overlapMatches)
+        testPass = true;
+      else
+        testPass = false;
+    }
+
+    std::cout << " test status = " << testPass << "\n" << std::flush;
 
   std::vector<std::pair<dftefe::global_size_type, dftefe::global_size_type>> vec = basisManager->getLocallyOwnedRanges();
   for (auto i:vec )
@@ -347,4 +380,6 @@ int main()
 
   dftefe::utils::mpi::MPIFinalize();
 
+
+  return testPass ? 0 : 1;
 }

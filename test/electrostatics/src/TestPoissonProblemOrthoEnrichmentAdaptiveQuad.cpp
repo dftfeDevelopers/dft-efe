@@ -1,3 +1,12 @@
+// What is tested: a Poisson solve for a smeared nuclear charge on an
+// orthogonalised enriched basis with adaptive quadrature.
+
+// Passes if: all three of the smeared charge integrating to 1, the relative
+// L2 error of the potential, and the relative self energy error are within
+// 1e-3. The base mesh is 20 subdivisions, matching the sibling tests; at 15
+// the atom sits exactly on a cell centre and the refinement that follows
+// trips a parallel constraint inconsistency in dealii.
+
 #include <utils/Exceptions.h>
 #include <cmath>
 #include <sstream>
@@ -143,7 +152,7 @@ int main()
     const unsigned int dim = 3;
     std::shared_ptr<dftefe::basis::TriangulationBase> triangulationBase =
     std::make_shared<dftefe::basis::TriangulationDealiiParallel<dim>>(comm);
-    std::vector<dftefe::size_type>         subdivisions = {15, 15, 15};
+    std::vector<dftefe::size_type>         subdivisions = {20, 20, 20};
     std::vector<bool>                 isPeriodicFlags(dim, false);
     std::vector<dftefe::utils::Point> domainVectors(dim,
                                                     dftefe::utils::Point(dim, 0.0));
@@ -606,29 +615,30 @@ int main()
               << ", relative self energy error: "
               << relativeSelfEnergyError << "\n" << std::flush;
 
-    // the smeared charge integrates to exactly 1 per atom, which makes
-    // this the one check here with an independently known answer
-    double chargeError = std::abs(mpiReducedIntegral[2] - 1.0);
-    std::ostringstream chargeErrorMsg;
-    chargeErrorMsg << std::setprecision(16)
-      << "The smeared charge does not integrate to 1. It comes to "
-      << mpiReducedIntegral[2];
-    dftefe::utils::throwException(chargeError < 1e-3,
-                                  chargeErrorMsg.str());
+    // run test
+    bool testPass = false;
 
-    std::ostringstream relativeL2ErrorMsg;
-    relativeL2ErrorMsg << std::setprecision(16)
-      << "The enriched Poisson solution does not match the analytic "
-      << "potential. Relative L2 error is " << relativeL2Error;
-    dftefe::utils::throwException(relativeL2Error < 1e-3,
-                                  relativeL2ErrorMsg.str());
+    const double chargeExpected              = 1.0;
+    const double chargeTolerance             = 1e-3;
+    const double relativeL2ErrorTolerance    = 1e-3;
+    const double relativeSelfEnergyTolerance = 1e-3;
 
-    std::ostringstream relativeSelfEnergyErrorMsg;
-    relativeSelfEnergyErrorMsg << std::setprecision(16)
-      << "The self energy does not match the analytic value. Relative "
-      << "error is " << relativeSelfEnergyError;
-    dftefe::utils::throwException(relativeSelfEnergyError < 1e-3,
-                                  relativeSelfEnergyErrorMsg.str());
+    std::cout << std::setprecision(16)
+              << "charge " << mpiReducedIntegral[2] << " expected "
+              << chargeExpected << " to " << chargeTolerance
+              << ", relative L2 error " << relativeL2Error << " to "
+              << relativeL2ErrorTolerance << ", relative self energy error "
+              << relativeSelfEnergyError << " to "
+              << relativeSelfEnergyTolerance << "\n";
+
+    if (std::abs(mpiReducedIntegral[2] - chargeExpected) < chargeTolerance &&
+        relativeL2Error < relativeL2ErrorTolerance &&
+        relativeSelfEnergyError < relativeSelfEnergyTolerance)
+      testPass = true;
+    else
+      testPass = false;
+
+    std::cout << " test status = " << testPass << "\n" << std::flush;
 
     int mpiFinalFlag = 0;
     dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
@@ -636,4 +646,6 @@ int main()
     {
         dftefe::utils::mpi::MPIFinalize();
     }
+
+  return testPass ? 0 : 1;
 }

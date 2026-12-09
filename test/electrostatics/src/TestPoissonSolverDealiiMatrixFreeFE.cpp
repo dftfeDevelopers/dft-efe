@@ -1,3 +1,11 @@
+// What is tested: the deal.II matrix free Poisson solver against the
+// checks the cases in this file already carry, each of which increments a
+// failure counter rather than throwing.
+
+// Passes if: no case reports a failing check. The individual bounds live
+// with the cases themselves; this only requires that every one of them
+// held, so a single failure anywhere fails the test.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -556,20 +564,23 @@ int main()
                        linAlgOpContextDevice,
                        rank);
 
-  if (rank == 0)
+  // run test
+  bool testPass = false;
   {
-    if (nFailures == 0)
-      std::cout << "\nTestPoissonSolverDealiiMatrixFreeFE passed.\n"
-                << std::flush;
+    const dftefe::size_type nFailuresExpected = 0;
+
+    if (rank == 0)
+      std::cout << "failing checks " << nFailures << " expected "
+                << nFailuresExpected << "\n";
+
+    if (nFailures == nFailuresExpected)
+      testPass = true;
     else
-      std::cout << "\n" << nFailures << " check(s) did not pass.\n"
-                << std::flush;
+      testPass = false;
   }
 
-  dftefe::utils::throwException(nFailures == 0,
-                                "TestPoissonSolverDealiiMatrixFreeFE found " +
-                                  std::to_string(nFailures) +
-                                  " failing check(s); see the messages above.");
+  if (rank == 0)
+    std::cout << " test status = " << testPass << "\n" << std::flush;
 
   //gracefully end MPI
 
@@ -579,4 +590,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

@@ -79,6 +79,17 @@
  */
 
 // For the Base class
+// What is tested: EnrichmentIdsPartition under periodic boundary
+// conditions, where an atom's periodic images extend its enrichment
+// footprint beyond what the master atom alone reaches.
+
+// Passes if: the partition reports no mismatches, and the geometry still
+// exercises the periodic path, meaning at least one cell is reached by an
+// image and at least one is reached only by images. Those last two are
+// guards rather than results: without them the test would go green by
+// simply never touching the code it exists to cover. The counts are
+// reduced over all processors before any of this is decided.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/TriangulationCellBase.h>
@@ -1014,29 +1025,39 @@ main()
   // exercising the periodic path, so treat it as a failure rather than let the
   // test go quietly green. Every processor has the reduced counts, so every
   // processor decides the same way.
-  dftefe::utils::throwException(
-    globalCounts[1] > 0,
-    "No enrichment was reached in any cell by a periodic image, so the "
-    "periodic path "
-    "of EnrichmentIdsPartition was never exercised. The test geometry no "
-    "longer matches the enrichment cutoffs.");
+  // run test
+  bool testPass = false;
+  {
+    // the counts are already reduced over every processor, so each one
+    // decides the same way without a further reduction
+    const dftefe::global_size_type mismatchesExpected = 0;
 
-  dftefe::utils::throwException(
-    globalCounts[2] > 0,
-    "No enrichment was reached in any cell only by images, so the case a "
-    "master atom "
-    "cannot reach on its own was never exercised. The test geometry no longer "
-    "matches the enrichment cutoffs.");
+    // a run with no image contribution anywhere would mean the geometry
+    // stopped exercising the periodic path, so it fails rather than going
+    // quietly green
+    bool imagesReachedCells   = (globalCounts[1] > 0);
+    bool imageOnlyCellsExist  = (globalCounts[2] > 0);
+    bool noMismatches         = (globalCounts[0] == mismatchesExpected);
 
-  dftefe::utils::throwException(globalCounts[0] == 0,
-                                "EnrichmentIdsPartition parallel periodic "
-                                "test found " +
-                                  std::to_string(globalCounts[0]) +
-                                  " mismatch(es); see the messages above.");
+    if (rank == 0)
+      std::cout << "mismatches " << globalCounts[0] << " expected "
+                << mismatchesExpected << ", cells reached by an image "
+                << globalCounts[1] << ", cells reached only by images "
+                << globalCounts[2] << "\n";
+
+    if (imagesReachedCells && imageOnlyCellsExist && noMismatches)
+      testPass = true;
+    else
+      testPass = false;
+  }
 
   if (rank == 0)
-    std::cout << "TestEnrichmentIdsPartitionParallel passed.\n";
+    std::cout << " test status = " << testPass << "\n" << std::flush;
+
 
   dftefe::utils::mpi::MPIFinalize();
+  return testPass ? 0 : 1;
+#else
+  return 0;
 #endif
 }

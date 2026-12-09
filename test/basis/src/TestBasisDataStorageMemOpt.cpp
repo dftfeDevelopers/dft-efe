@@ -36,10 +36,16 @@
 using namespace std::chrono;
 #include <basis/EFEBDSOnTheFlyComputeDealii.h>
 using namespace dftefe;
+// What is tested: the batched getBasisDataInCellRange accessor of the CFE and
+// EFE basis data storages, against the per-cell getBasisDataInCell, for both
+// values and gradients.
+// Passes if: the two accessors return identical data on every rank.
 int main()
 {
 
   std::cout<<" Entering test data storage \n";
+
+  bool rangeAccessorMatchesPerCell = true;
 
   //initialize MPI
   // NOTE : The test case only works for orthogonalized EFE basis
@@ -319,10 +325,14 @@ int main()
         auto basisDataStorageInCellAdaptUniform = cfeBasisDataStorageAdaptUniformQuad->getBasisDataInCell(j+cellStartId);
         for(int k = 0 ; k < basisDataStorageInCellAdaptUniform.size() ; k++)
         {
-          double val1 = *(basisDataStorageInCellRange.data() + k);
+          double val1 = *(basisDataStorageInCellRange.data() +
+                          j * nDofs * nQuadPtInCell + k);
           double val2 = *(basisDataStorageInCellAdaptUniform.data() + k);
           if(std::abs(val1 - val2) > 1e-12)
+          {
             std::cout << val1 << "\t" << val2 << "\n";
+            rangeAccessorMatchesPerCell = false;
+          }
         }
       }
     }
@@ -344,10 +354,14 @@ int main()
         auto basisGradientDataStorageInCellAdaptUniform = cfeBasisDataStorageAdaptUniformQuad->getBasisGradientDataInCell(j+cellStartId);
         for(int k = 0 ; k < basisGradientDataStorageInCellAdaptUniform.size() ; k++)
         {
-          double val1 = *(basisGradientDataStorageInCellRange.data() + k);
+          double val1 = *(basisGradientDataStorageInCellRange.data() +
+                          j * nDofs * nQuadPtInCell * dim + k);
           double val2 = *(basisGradientDataStorageInCellAdaptUniform.data() + k);
           if(std::abs(val1 - val2) > 1e-12)
+          {
             std::cout << val1 << "\t" << val2 << "\n";
+            rangeAccessorMatchesPerCell = false;
+          }
         }
       }
     }
@@ -435,7 +449,10 @@ int main()
           double val1 = *(basisDataStorageInCellRange.data() + cumulativeOffset + k);
           double val2 = *(basisDataStorageInCellAdaptUniform.data() + k);
           if(std::abs(val1 - val2) > 1e-12)
+          {
             std::cout << val1 << "\t" << val2 << "--- Basis " << rank << "\n";
+            rangeAccessorMatchesPerCell = false;
+          }
         }
         cumulativeOffset += basisDofHandler->nCellDofs(j) * nQuadPtInCell;
       }
@@ -467,7 +484,10 @@ int main()
           double val1 = *(basisDataStorageInCellRange.data() + cumulativeOffset + k);
           double val2 = *(basisDataStorageInCellAdaptUniform.data() + k);
           if(std::abs(val1 - val2) > 1e-12)
+          {
             std::cout << val1 << "\t" << val2 << "--- Grad " << rank << "\n";
+            rangeAccessorMatchesPerCell = false;
+          }
         }
         cumulativeOffset += basisDofHandler->nCellDofs(j) * nQuadPtInCell * dim;
       }
@@ -482,6 +502,22 @@ int main()
 
   utils::mpi::MPIBarrier(comm);
 
+  // run test
+  bool testPass = false;
+
+  int localPass = rangeAccessorMatchesPerCell ? 1 : 0;
+  int globalPass = 0;
+  utils::mpi::MPIAllreduce<utils::MemorySpace::HOST>(
+    &localPass,
+    &globalPass,
+    1,
+    utils::mpi::MPIInt,
+    utils::mpi::MPIMin,
+    comm);
+
+  if (globalPass == 1)
+    testPass = true;
+
   //gracefully end MPI
 
   int mpiFinalFlag = 0;
@@ -490,4 +526,6 @@ int main()
   {
     utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

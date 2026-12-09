@@ -32,6 +32,21 @@
 #include <cmath>
 #include <cassert>
 
+#ifdef DFTEFE_WITH_DEVICE
+#  ifdef DFTEFE_WITH_DEVICE_LANG_CUDA
+#    include <cuda_runtime.h>
+#    include <cublas_v2.h>
+#  endif
+#  ifdef DFTEFE_WITH_DEVICE_LANG_HIP
+#    define HIPBLAS_V2
+#    include <hip/hip_runtime.h>
+#    include <hip/hip_complex.h>
+#    include <hipblas.h>
+#  endif
+#endif
+
+
+#ifdef DFTEFE_WITH_DEVICE_LANG_CUDA
 #define CHECK_CUDA(call) \
     do { \
         if ((call) != cudaSuccess) { \
@@ -47,102 +62,32 @@
             std::exit(EXIT_FAILURE); \
         } \
     } while (0)
+#endif // DFTEFE_WITH_DEVICE_LANG_CUDA
 
-// int
-// main(int argc, char **argv)
-// {const dftefe::utils::MemorySpace Host = dftefe::utils::MemorySpace::HOST;
-//  const dftefe::utils::MemorySpace Device = dftefe::utils::MemorySpace::DEVICE;
-//  using namespace dftefe::linearAlgebra::blasLapack;
+#ifdef DFTEFE_WITH_DEVICE_LANG_HIP
+#define CHECK_HIP(call) \
+    do { \
+        if ((call) != hipSuccess) { \
+            std::cerr << "HIP error at line " << __LINE__ << std::endl; \
+            std::exit(EXIT_FAILURE); \
+        } \
+    } while (0)
 
-//  double tol = 1e-12;
+#define CHECK_HIPBLAS(call) \
+    do { \
+        if ((call) != HIPBLAS_STATUS_SUCCESS) { \
+            std::cerr << "hipBLAS error at line " << __LINE__ << std::endl; \
+            std::exit(EXIT_FAILURE); \
+        } \
+    } while (0)
+#endif // DFTEFE_WITH_DEVICE_LANG_HIP
 
-//  dftefe::size_type Am = 10, An = 5, Bm = An, Bn = 3, Cm = Am, Cn = Bn;
 
-//  std::vector<double> colMajA = {
-//    -4.47950, 3.59405,  3.10196,  -6.74777, -7.62005, -0.03272, 9.19488,
-//    -3.19229, 1.70536,  -5.52376, 5.02534,  -4.89810, 0.11914,  3.98153,
-//    7.81807,  9.18583,  0.94431,  -7.22751, -7.01412, -4.84983, 6.81435,
-//    -4.91436, 6.28570,  -5.12950, 8.58527,  -3.00032, -6.06809, -4.97832,
-//    2.32089,  -0.53422, -2.96681, 6.61657,  1.70528,  0.99447,  8.34387,
-//    -4.28322, 5.14400,  5.07458,  -2.39108, 1.35643,  -8.48291, -8.92100,
-//    0.61595,  5.58334,  8.68021,  -7.40188, 1.37647,  -0.61219, -9.76196,
-//    -3.25755};
-//  std::vector<double> colMajB    = {-6.75635,
-//                                 5.88569,
-//                                 -3.77570,
-//                                 0.57066,
-//                                 -6.68703,
-//                                 2.03964,
-//                                 -4.74057,
-//                                 3.08158,
-//                                 3.78429,
-//                                 4.96303,
-//                                 -0.98917,
-//                                 -8.32357,
-//                                 -5.42046,
-//                                 8.26675,
-//                                 -6.95244};
-//  std::vector<double> colMajCRef = {
-//    89.14615577730,  28.87459761170,  -47.13536487310, 51.62334246520,
-//    11.79974547470,  112.66665505990, -39.92364529520, 4.81558075210,
-//    2.34609631420,   33.35030931760,  -65.28878498300, -3.82981037450,
-//    34.64222997030,  -16.97106108840, 48.50769588330,  -105.80323235970,
-//    21.87622226840,  28.57566837200,  -13.61618494700, -0.95595880270,
-//    -39.88364761690, 180.57289087160, -28.31665330300, -29.25840391830,
-//    -95.44479256550, -44.11060117130, 48.89084619830,  136.50768579580,
-//    92.21831704020,  82.58874393800};
-
-//  std::vector<double> C(Cm * Cn, 0.0);
-
-//  int lda = Am, ldb = Bm, ldc = Cm;
-
-//  double alpha = 1.0, beta = 0.0;
-
-//  int device;
-//  //BlasQueue<Device> queue(device, 0);
-
-//   dftefe::linearAlgebra::LinAlgOpContext<Device> laoc;
-
-//  dftefe::utils::MemoryStorage<double, Device> dA(colMajA.size(), 0);
-//  dftefe::utils::MemoryStorage<double, Device> dB(colMajB.size(), 0);
-//  dftefe::utils::MemoryStorage<double, Device> dC(C.size(), 0);
-
-//  dftefe::utils::MemoryTransfer<Device, Host>::copy(colMajA.size(), dA.data(), colMajA.data());
-//  dftefe::utils::MemoryTransfer<Device, Host>::copy(colMajB.size(), dB.data(), colMajB.data());
-
-//  gemm<double, double, Device>(
-//       'N',
-//       'N',
-//       Am,
-//       Cn,
-//       An,
-//       alpha,
-//       dA.data(),
-//       lda,
-//       dB.data(),
-//       ldb,
-//       beta,
-//       dC.data(),
-//       ldc,
-//       laoc);
-
-//  dftefe::utils::MemoryTransfer<Host, Device>::copy(C.size(), C.data(), dC.data());
-
-//  for(dftefe::size_type i = 0; i < C.size(); ++i)
-//    {
-//      if(std::fabs(C[i]-colMajCRef[i]) > tol)
-//        {
-//          std::string msg = "At index " + std::to_string(i) +
-//                            " mismatch of entries after doing column major dftefe::linearAlgebra::blasWrapper::Gemm. "
-//                            " dftefe::linearAlgebra::blasWrapper::Gemm value: " + std::to_string(C[i]) +
-//                            " reference value: " + std::to_string(colMajCRef[i]);
-//          throw std::runtime_error(msg);
-//        }
-//    }
-// }
-// }
-
-int main(int argc, char** argv)
+#ifdef DFTEFE_WITH_DEVICE
+// The strided batched gemm benchmark. It is not the test: it needs eight
+// arguments, so it runs only when they are given on the command line.
+int
+runGemmBenchmark(int argc, char **argv)
 {
     using namespace dftefe::linearAlgebra::blasLapack;
     const dftefe::utils::MemorySpace  Device = dftefe::utils::MemorySpace::DEVICE;
@@ -373,6 +318,7 @@ int main(int argc, char** argv)
 
     std::cout<<"Max abs error: "<<max_err<<"\n";
 
+#ifdef DFTEFE_WITH_DEVICE_LANG_CUDA
 // ============================================
 // Padded Strided Batched GEMM (single large buffer)
 // ============================================
@@ -441,5 +387,197 @@ for(int iter=0; iter<NUM_ITERS; ++iter) {
 }
 double batched_ms = total_batched_ms / NUM_ITERS;
 std::cout << "GPU padded strided batched avg time: " << batched_ms << " ms\n";
+#endif // DFTEFE_WITH_DEVICE_LANG_CUDA
 
+#ifdef DFTEFE_WITH_DEVICE_LANG_HIP
+// ============================================
+// Padded Strided Batched GEMM (single large buffer)
+// ============================================
+int Mmax = *std::max_element(M.begin(), M.end());
+int Nmax = *std::max_element(N.begin(), N.end());
+int Kmax = *std::max_element(K.begin(), K.end());
+
+long long strideApad = (long long)Mmax*Kmax;
+long long strideBpad = (long long)Kmax*Nmax;
+long long strideCpad = (long long)Mmax*Nmax;
+
+std::cout << "Max. Elements: " <<  Mmax << " " << Nmax << " " << Kmax << " " << "\n" ;
+
+double *dA_big, *dB_big, *dC_big;
+CHECK_HIP(hipMalloc((void**)&dA_big, strideApad*batch_size*sizeof(double)));
+CHECK_HIP(hipMalloc((void**)&dB_big, strideBpad*batch_size*sizeof(double)));
+CHECK_HIP(hipMalloc((void**)&dC_big, strideCpad*batch_size*sizeof(double)));
+
+// zero out padding
+CHECK_HIP(hipMemset(dA_big, 0, strideApad*batch_size*sizeof(double)));
+CHECK_HIP(hipMemset(dB_big, 0, strideBpad*batch_size*sizeof(double)));
+CHECK_HIP(hipMemset(dC_big, 0, strideCpad*batch_size*sizeof(double)));
+
+
+    hipblasHandle_t handle;
+    CHECK_HIPBLAS(hipblasCreate(&handle));
+
+// Warmup
+CHECK_HIPBLAS(
+    hipblasDgemmStridedBatched(
+        handle,
+        HIPBLAS_OP_N, HIPBLAS_OP_N,
+        Mmax, Nmax, Kmax,
+        &alpha,
+        dA_big, Mmax, strideApad,
+        dB_big, Kmax, strideBpad,
+        &beta,
+        dC_big, Mmax, strideCpad,
+        batch_size
+    )
+);
+CHECK_HIP(hipDeviceSynchronize());
+
+// Timing loop
+double total_batched_ms = 0.0;
+for(int iter=0; iter<NUM_ITERS; ++iter) {
+    auto start = std::chrono::high_resolution_clock::now();
+
+    CHECK_HIPBLAS(
+        hipblasDgemmStridedBatched(
+            handle,
+            HIPBLAS_OP_N, HIPBLAS_OP_N,
+            Mmax, Nmax, Kmax,
+            &alpha,
+            dA_big, Mmax, strideApad,
+            dB_big, Kmax, strideBpad,
+            &beta,
+            dC_big, Mmax, strideCpad,
+            batch_size
+        )
+    );
+    CHECK_HIP(hipDeviceSynchronize());
+
+    auto end = std::chrono::high_resolution_clock::now();
+    total_batched_ms += std::chrono::duration<double,std::milli>(end-start).count();
+}
+double batched_ms = total_batched_ms / NUM_ITERS;
+std::cout << "GPU padded strided batched avg time: " << batched_ms << " ms\n";
+#endif // DFTEFE_WITH_DEVICE_LANG_HIP
+
+#ifdef DFTEFE_WITH_DEVICE_LANG_SYCL
+  // The vendor comparison above is written against the vendor BLAS directly
+  // and has no oneMKL counterpart here, so under SYCL the benchmark reports
+  // only the framework timings computed above.
+#endif // DFTEFE_WITH_DEVICE_LANG_SYCL
+
+  return 0;
+}
+#endif // DFTEFE_WITH_DEVICE
+
+// What is tested: the DEVICE instantiation of linearAlgebra::blasLapack::gemm,
+// on a column major 10x5 by 5x3 product of fixed matrices, against a
+// reference product computed offline.
+// Passes if: every entry of the result matches the reference to gemmTolerance.
+
+int
+main(int argc, char **argv)
+{
+#ifdef DFTEFE_WITH_DEVICE
+  if (argc >= 9)
+    return runGemmBenchmark(argc, argv);
+
+  const dftefe::utils::MemorySpace Host   = dftefe::utils::MemorySpace::HOST;
+  const dftefe::utils::MemorySpace Device = dftefe::utils::MemorySpace::DEVICE;
+  using namespace dftefe::linearAlgebra::blasLapack;
+  dftefe::size_type Am = 10, An = 5, Bm = An, Bn = 3, Cm = Am, Cn = Bn;
+
+  std::vector<double> colMajA = {
+    -4.47950, 3.59405,  3.10196,  -6.74777, -7.62005, -0.03272, 9.19488,
+    -3.19229, 1.70536,  -5.52376, 5.02534,  -4.89810, 0.11914,  3.98153,
+    7.81807,  9.18583,  0.94431,  -7.22751, -7.01412, -4.84983, 6.81435,
+    -4.91436, 6.28570,  -5.12950, 8.58527,  -3.00032, -6.06809, -4.97832,
+    2.32089,  -0.53422, -2.96681, 6.61657,  1.70528,  0.99447,  8.34387,
+    -4.28322, 5.14400,  5.07458,  -2.39108, 1.35643,  -8.48291, -8.92100,
+    0.61595,  5.58334,  8.68021,  -7.40188, 1.37647,  -0.61219, -9.76196,
+    -3.25755};
+  std::vector<double> colMajB    = {-6.75635,
+                                 5.88569,
+                                 -3.77570,
+                                 0.57066,
+                                 -6.68703,
+                                 2.03964,
+                                 -4.74057,
+                                 3.08158,
+                                 3.78429,
+                                 4.96303,
+                                 -0.98917,
+                                 -8.32357,
+                                 -5.42046,
+                                 8.26675,
+                                 -6.95244};
+  std::vector<double> colMajCRef = {
+    89.14615577730,  28.87459761170,  -47.13536487310, 51.62334246520,
+    11.79974547470,  112.66665505990, -39.92364529520, 4.81558075210,
+    2.34609631420,   33.35030931760,  -65.28878498300, -3.82981037450,
+    34.64222997030,  -16.97106108840, 48.50769588330,  -105.80323235970,
+    21.87622226840,  28.57566837200,  -13.61618494700, -0.95595880270,
+    -39.88364761690, 180.57289087160, -28.31665330300, -29.25840391830,
+    -95.44479256550, -44.11060117130, 48.89084619830,  136.50768579580,
+    92.21831704020,  82.58874393800};
+
+  std::vector<double> C(Cm * Cn, 0.0);
+
+  int lda = Am, ldb = Bm, ldc = Cm;
+
+  double alpha = 1.0, beta = 0.0;
+
+
+   dftefe::linearAlgebra::LinAlgOpContext<Device> laoc;
+
+  dftefe::utils::MemoryStorage<double, Device> dA(colMajA.size(), 0);
+  dftefe::utils::MemoryStorage<double, Device> dB(colMajB.size(), 0);
+  dftefe::utils::MemoryStorage<double, Device> dC(C.size(), 0);
+
+  dftefe::utils::MemoryTransfer<Device, Host>::copy(colMajA.size(), dA.data(), colMajA.data());
+  dftefe::utils::MemoryTransfer<Device, Host>::copy(colMajB.size(), dB.data(), colMajB.data());
+
+  gemm<double, double, Device>(
+       'N',
+       'N',
+       Am,
+       Cn,
+       An,
+       alpha,
+       dA.data(),
+       lda,
+       dB.data(),
+       ldb,
+       beta,
+       dC.data(),
+       ldc,
+       laoc);
+
+  dftefe::utils::MemoryTransfer<Host, Device>::copy(C.size(), C.data(), dC.data());
+
+  // run test
+  bool testPass = false;
+
+  const double gemmTolerance = 1e-12;
+
+  bool   allEntriesMatch = true;
+  double maxAbsError     = 0.0;
+  for (dftefe::size_type i = 0; i < C.size(); ++i)
+    {
+      maxAbsError = std::max(maxAbsError, std::fabs(C[i] - colMajCRef[i]));
+      if (std::fabs(C[i] - colMajCRef[i]) > gemmTolerance)
+        allEntriesMatch = false;
+    }
+
+  std::cout << "max abs error of column major device gemm: " << maxAbsError
+            << "\n";
+
+  if (allEntriesMatch)
+    testPass = true;
+
+  return testPass ? 0 : 1;
+
+#else
+  return 0;
+#endif
 }

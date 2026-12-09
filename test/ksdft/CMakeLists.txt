@@ -1,8 +1,9 @@
 # Unit tests for src/ksdft. Sources stay in src/ beside this file.
 #
-# Every test source in src/ is registered here. Their add_executable lines
-# were commented out in the ReFrame listfile; the rank count below is the 2
-# each test's own .py asked for.
+# Every test source in src/ is registered here, and src/ holds nothing but
+# those sources and the data they read. Their add_executable lines were
+# commented out in the ReFrame listfile; the rank count below is the 2 each
+# test's own .py asked for.
 #
 # Every unit test is fast, so each one has a minute. These drive an
 # all-electron eigensolve, which is the heaviest thing in the tier; one that
@@ -11,11 +12,11 @@
 # All of them resolve their atom data through $DFTEFE_PATH, so only the
 # pseudopotential, which is opened by a bare name, needs staging.
 
-# The three SCF drivers are not registered. KohnShamDFT now takes the
-# k-point maps and upwards of forty arguments, and test.md 6.2 moves these
-# cases to the system tier, where they are driven by a param.json instead of
-# being built as unit executables. Wiring that constructor here would be
-# thrown away: TestKSDFTClassical, TestKSDFTOrthoEFE, TestKSDFTClassicalPSP.
+# The three SCF drivers that used to sit in src/ are gone. They were never
+# registered, they no longer compile against the current KohnShamDFT
+# constructor, and test.md 6.2 puts those cases in the system tier, which
+# compiles nothing and drives a param.json instead. See test/system for
+# what has to be written to replace them.
 
 foreach(target TestHamiltonianClassical
                TestHXOrthoEFE

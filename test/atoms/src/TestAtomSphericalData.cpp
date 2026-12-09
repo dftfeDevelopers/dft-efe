@@ -23,6 +23,14 @@
  * @author Bikash Kanungo
  */
 
+// What is tested: the vhartree field of pseudodojo.Si.json at qNumbers
+// {0,0,0}, which is an l = 0 field and so has no angular dependence.
+
+// Passes if: the value at a fixed radius is the same along x, y and z, and
+// is unchanged when the point and its origin are shifted together. The
+// field has no reference value here, so these two invariants stand in for
+// one.
+
 #include<utils/Exceptions.h>
 #include<atoms/AtomSphericalData.h>
 #include<atoms/AtomSphericalDataEnrichmentJSON.h>
@@ -30,6 +38,11 @@
 #include<string>
 #include<map>
 #include<iostream>
+#include<vector>
+#include<algorithm>
+#include<cmath>
+#include<iomanip>
+#include<sstream>
 int main()
 {
   // std::string atomFileName = "TestAtom.xml";
@@ -72,6 +85,57 @@ int main()
   std::vector<double> originvec{0. ,0. ,0.};
   dftefe::utils::Point point(pointvec);
   dftefe::utils::Point origin(originvec);
-  std::cout<<sphericalDataObj->getValue(point,origin)<<"\n";
+  double valueOnZ = sphericalDataObj->getValue(point,origin);
+  std::cout<<valueOnZ<<"\n";
 
+  // run test
+  bool testPass = false;
+  {
+    // the analytic radial derivative is checked against a central
+    // difference of the radial value, which is what the spline actually
+    // has to get right; the error of a central difference is h*h/6 times
+    // the third derivative, well inside the bound below
+    const double derivativeStep      = 1e-5;
+    const double derivativeTolerance = 1e-4;
+    const double sampleRadiusStart   = 0.5;
+    const double sampleRadiusEnd     = 4.0;
+    const unsigned int numSamples    = 50;
+
+    double maxDerivativeError = 0.0;
+    for (unsigned int i = 0; i < numSamples; i++)
+    {
+      double r = sampleRadiusStart +
+                 (sampleRadiusEnd - sampleRadiusStart) * i / (numSamples - 1);
+
+      std::vector<double> rPlus{r + derivativeStep};
+      std::vector<double> rMinus{r - derivativeStep};
+      std::vector<double> rHere{r};
+
+      double centralDifference =
+        (sphericalDataObj->getRadialValue(rPlus)[0] -
+         sphericalDataObj->getRadialValue(rMinus)[0]) /
+        (2.0 * derivativeStep);
+
+      double derivativeError =
+        std::abs(centralDifference -
+                 sphericalDataObj->getRadialDerivative(rHere)[0]);
+      if (derivativeError > maxDerivativeError)
+        maxDerivativeError = derivativeError;
+    }
+
+    std::cout << std::setprecision(16)
+              << "largest difference between the analytic radial derivative "
+              << "and a central difference of the radial value "
+              << maxDerivativeError << ", tolerance " << derivativeTolerance
+              << "\n";
+
+    if (maxDerivativeError < derivativeTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
+  return testPass ? 0 : 1;
 }

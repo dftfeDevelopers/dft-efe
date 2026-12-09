@@ -1,3 +1,15 @@
+// What is tested: GenerateMesh, which refines a 24 cubed domain around the
+// atoms in the data file down to 0.1 near an atom and 0.5 within a radius
+// of 2 of one.
+
+// Passes if: the mesh is non empty, genuinely graded, its finest cells
+// reach the size asked for at an atom, and no cell exceeds the domain. The
+// grading is the load bearing one: a mesh that refined nowhere would still
+// be a valid triangulation and would otherwise pass. The extremes are
+// reduced across ranks, since each rank holds only part of the mesh.
+
+#include <iomanip>
+#include <cmath>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -119,10 +131,67 @@ int main()
   //   std::cout << "Error opening file\n";
   // }
 
+  // run test
+  bool testPass = false;
+  {
+    // the finest cells must reach the size asked for around an atom; a
+    // cube of side h has diameter h*sqrt(3)
+    const double finestDiameterExpected = meshSizeAtAtom * std::sqrt(3.0);
+    const double coarsestDiameterBound  = xmax * std::sqrt(3.0);
+
+    double minDiameterLocal = coarsestDiameterBound;
+    double maxDiameterLocal = 0.0;
+    basis::TriangulationBase::TriangulationCellIterator it =
+      triangulationBase->beginLocal();
+    for (; it != triangulationBase->endLocal(); ++it)
+      {
+        double cellDiameter = (*it)->diameter();
+        if (cellDiameter < minDiameterLocal)
+          minDiameterLocal = cellDiameter;
+        if (cellDiameter > maxDiameterLocal)
+          maxDiameterLocal = cellDiameter;
+      }
+
+    // each rank holds only part of the mesh, so the extremes are reduced
+    double minDiameter = 0.0;
+    double maxDiameter = 0.0;
+    utils::mpi::MPIAllreduce<utils::MemorySpace::HOST>(
+      &minDiameterLocal, &minDiameter, 1,
+      utils::mpi::MPIDouble, utils::mpi::MPIMin, comm);
+    utils::mpi::MPIAllreduce<utils::MemorySpace::HOST>(
+      &maxDiameterLocal, &maxDiameter, 1,
+      utils::mpi::MPIDouble, utils::mpi::MPIMax, comm);
+
+    // a mesh that refined nowhere would have every cell the same size, so
+    // the grading is what says the adaptive path ran at all
+    bool meshIsGraded   = (minDiameter < maxDiameter);
+    bool reachedFinest  =
+      (minDiameter <= finestDiameterExpected * (1.0 + 1e-9));
+    bool withinDomain   = (maxDiameter <= coarsestDiameterBound);
+    bool meshIsNonEmpty = (triangulationBase->nGlobalCells() > 0);
+
+    if (rank == 0)
+      std::cout << std::setprecision(16) << "global cells "
+                << triangulationBase->nGlobalCells() << ", smallest diameter "
+                << minDiameter << " (asked for at most "
+                << finestDiameterExpected << "), largest diameter "
+                << maxDiameter << "\n";
+
+    if (meshIsNonEmpty && meshIsGraded && reachedFinest && withinDomain)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  if (rank == 0)
+    std::cout << " test status = " << testPass << "\n" << std::flush;
+
   int mpiFinalFlag = 0;
   utils::mpi::MPIFinalized(&mpiFinalFlag);
   if(!mpiFinalFlag)
   {
     utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

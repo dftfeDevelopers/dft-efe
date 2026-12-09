@@ -43,6 +43,16 @@
 /*
 * @author Ian C. Lin.
  */
+// What is tested: the blasLapack gemm wrapper on the host, complex double, in both
+// the column major and the row major call form, against reference products
+// hardcoded in this file.
+
+// Passes if: every entry of both products matches its reference to 1e-12.
+// The references were computed independently and are exact for these
+// operands, so the bound covers only the accumulation order inside gemm.
+// The row major case is the same call with the operands swapped and m and
+// n exchanged, which is what it is really checking.
+
 
 #include <linearAlgebra/BlasLapack.h>
 #include <vector>
@@ -51,6 +61,8 @@
 int
 main(int argc, char **argv)
 {
+  bool allChecksPass = true;
+
   const dftefe::utils::MemorySpace Host = dftefe::utils::MemorySpace::HOST;
   const dftefe::utils::MemorySpace Device = dftefe::utils::MemorySpace::DEVICE;
   using namespace dftefe::linearAlgebra::blasLapack;
@@ -111,7 +123,8 @@ main(int argc, char **argv)
                             " mismatch of entries after doing column major dftefe::linearAlgebra::blasWrapper::Gemm for complex double. "
                             " dftefe::linearAlgebra::blasWrapper::Gemm value: (" + std::to_string(C[i].real()) + ", " + std::to_string(C[i].imag()) +
                             ") reference value: (" + std::to_string(colMajCRef[i].real()) + ", " + std::to_string(colMajCRef[i].imag()) + ")";
-          throw std::runtime_error(msg);
+          std::cout << msg << "\n";
+         allChecksPass = false;
         }
     }
 
@@ -156,7 +169,24 @@ main(int argc, char **argv)
                             " mismatch of entries after doing row major dftefe::linearAlgebra::blasWrapper::Gemm for complex double. "
                             " dftefe::linearAlgebra::blasWrapper::Gemm value: (" + std::to_string(C[i].real()) + ", " + std::to_string(C[i].imag()) +
                             ") reference value: (" + std::to_string(rowMajRef[i].real()) + ", " + std::to_string(rowMajRef[i].imag()) + ")";
-          throw std::runtime_error(msg);
+          std::cout << msg << "\n";
+         allChecksPass = false;
         }
     }
+
+  // run test
+  bool testPass = false;
+  {
+    std::cout << "all gemm entries match the reference " << allChecksPass
+              << "\n";
+
+    if (allChecksPass)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
+  return testPass ? 0 : 1;
 }

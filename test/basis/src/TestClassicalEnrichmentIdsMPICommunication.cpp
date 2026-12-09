@@ -29,7 +29,12 @@
 #include <deal.II/dofs/dof_tools.h>
 
 #include <iostream>
+#include <cmath>
 
+// What is tested: the ghost exchange of enriched dof values across ranks, via
+// updateGhostValues on a MultiVector built on the enrichment MPIPatternP2P.
+// Passes if: every enriched ghost entry carries the owner's component
+// structure, and at least one rank owns an enriched dof.
 int main()
 {
 
@@ -238,26 +243,60 @@ int main()
     }}
   }
   vec->updateGhostValues();
+
+  // run test
+  bool testPass = false;
+
+  const double enrichedValueBase  = 1000.0;
+  const double componentTolerance = 1e-12;
+
+  // the owner writes component j of an enriched dof as 1000 + j + count, so
+  // every ghost copy must satisfy value[j] - value[0] == j whatever the
+  // owner's count was
+  bool ghostComponentsConsistent = true;
+  for (auto i : efeBM->getGhostEnrichmentGlobalIds())
+  {
+    const dftefe::size_type ghostLocalIndex =
+      basisManager->globalToLocalIndex(i);
+    if (*(vec->data() + ghostLocalIndex * numComponents) <
+        enrichedValueBase + 1.0 - componentTolerance)
+      ghostComponentsConsistent = false;
+    for (unsigned int j = 0; j < numComponents; j++)
+    {
+      if (std::abs(*(vec->data() + ghostLocalIndex * numComponents + j) -
+                   *(vec->data() + ghostLocalIndex * numComponents) -
+                   (double)j) > componentTolerance)
+        ghostComponentsConsistent = false;
+    }
+  }
+
+  int localEnrichedOwnedCount  = count;
+  int globalEnrichedOwnedCount = 0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localEnrichedOwnedCount,
+    &globalEnrichedOwnedCount,
+    1,
+    dftefe::utils::mpi::MPIInt,
+    dftefe::utils::mpi::MPISum,
+    comm);
+
+  int localPass =
+    (ghostComponentsConsistent && globalEnrichedOwnedCount > 0) ? 1 : 0;
+  int globalPass = 0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localPass,
+    &globalPass,
+    1,
+    dftefe::utils::mpi::MPIInt,
+    dftefe::utils::mpi::MPIMin,
+    comm);
+
+  if (globalPass == 1)
+    testPass = true;
+
   vec->accumulateAddLocallyOwned();
 
 
-    for(unsigned int iProc = 0 ; iProc < numProcs; iProc++)
-    {
-      if(iProc == rank)
-      {
-        for (unsigned int i = 0 ; i < vec->localSize() ; i++)
-          {
-            std::cout <<"rank: " << rank << " id: " << i  << " ";
-            for(unsigned int j = 0 ; j<numComponents ; j++)
-            {
-              std::cout << *(vec->data()+i * numComponents + j) << " ";
-            }
-            std::cout << "\n";
-          }
-      }
-      std::cout << std::flush ;
-      dftefe::utils::mpi::MPIBarrier(comm);
-    }
 
   int mpiFinalFlag = 0;
   dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
@@ -265,4 +304,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

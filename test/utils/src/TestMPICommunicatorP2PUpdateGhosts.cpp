@@ -23,6 +23,15 @@
 /*
  * @author Sambit Das
  */
+// What is tested: MPICommunicatorP2P updateGhostValues, for real double and
+// for complex double with a block size above one, against the values the
+// index layout in the data file implies.
+
+// Passes if: every ghost entry matches the owning rank's value to 1e-10.
+// A ghost update is a copy, so the expected value is exact and the bound
+// covers only the floating point round trip. The verdict is reduced across
+// ranks so one rank's mismatch fails the whole test.
+
 
 #include <utils/TypeConfig.h>
 #include <utils/Exceptions.h>
@@ -61,6 +70,8 @@ int main()
 {
 
 #ifdef DFTEFE_WITH_MPI
+
+  bool allChecksPass = true;
   
   // initialize the MPI environment
   dftefe::utils::mpi::MPIInit(NULL, NULL);
@@ -177,7 +188,11 @@ int main()
       std::string msg = "In rank " + std::to_string(rank) + " mismatch of ghost value for double and block size=1 case"
     " Expected ghost value: " + std::to_string(expectedVal) + "\n"
     " Received ghost value: " + std::to_string(dVecStd1[i]);
-      dftefe::utils::throwException(std::abs(dVecStd1[i]-expectedVal) <=1e-10, msg);
+      if (!(std::abs(dVecStd1[i]-expectedVal) <=1e-10))
+      {
+        std::cout << msg << "\n";
+        allChecksPass = false;
+      }
   }
 
 
@@ -204,8 +219,11 @@ int main()
     " Received ghost real value: " + std::to_string(dVecStd2[i].real()) + "\n"
     " Expected ghost imag value: " + std::to_string(expectedVal.imag()) + "\n"
     " Received ghost imag value: " + std::to_string(dVecStd2[i].imag());    
-      dftefe::utils::throwException(std::abs(dVecStd2[i].real()-expectedVal.real()) <=1e-10 
-                                         && std::abs(dVecStd2[i].imag()-expectedVal.imag()) <=1e-10, msg);
+      if (!(std::abs(dVecStd2[i].real()-expectedVal.real()) <=1e-10 && std::abs(dVecStd2[i].imag()-expectedVal.imag()) <=1e-10))
+      {
+        std::cout << msg << "\n";
+        allChecksPass = false;
+      }
   }
 
 
@@ -233,9 +251,43 @@ int main()
       std::string msg = "In rank " + std::to_string(rank) + " mismatch of ghost value for double and block size=3 case"
     " Expected ghost value: " + std::to_string(expectedVal) + "\n"
     " Received ghost value: " + std::to_string(dVecStd3[i]);
-      dftefe::utils::throwException(std::abs(dVecStd3[i]-expectedVal) <=1e-10, msg);
+      if (!(std::abs(dVecStd3[i]-expectedVal) <=1e-10))
+      {
+        std::cout << msg << "\n";
+        allChecksPass = false;
+      }
   }
 
+
+  // run test
+  bool testPass = false;
+  {
+    // a rank that fails locally must fail the whole test, so the flag is
+    // reduced over every rank before it is used
+    int localPass  = allChecksPass ? 1 : 0;
+    int globalPass = 0;
+    dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+      &localPass,
+      &globalPass,
+      1,
+      dftefe::utils::mpi::MPIInt,
+      dftefe::utils::mpi::MPIMin,
+      dftefe::utils::mpi::MPICommWorld);
+
+    std::cout << "local checks pass " << allChecksPass
+              << ", all ranks pass " << globalPass << "\n";
+
+    if (globalPass == 1)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
   dftefe::utils::mpi::MPIFinalize();
+  return testPass ? 0 : 1;
+#else
+  return 0;
 #endif  
 }

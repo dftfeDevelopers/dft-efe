@@ -1,3 +1,12 @@
+// What is tested: interpolation of the gradient of two known polynomials
+// onto quadrature points, two components at once.
+
+// Passes if: every gradient component at every quadrature point matches
+// the analytic gradient to 1e-8. The polynomials lie in the FE space, so
+// their gradients are represented exactly and the bound covers arithmetic
+// only. The component and dimension strides are what this really pins:
+// the gradient runs component fastest, then dimension, then point.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/CellMappingBase.h>
@@ -226,6 +235,9 @@ int main()
   // Interpolate the nodal data to the quad points
   feBasisOp.interpolateWithBasisGradient( *X, *basisManager, quadValuesContainer);
 
+  // run test
+  const double gradientTolerance = 1e-8;
+
   bool testPass = true;
            
   for (dftefe::size_type iCell = 0; iCell < numLocallyOwnedCells ; iCell++)
@@ -248,12 +260,12 @@ int main()
           // quadrature point
           for(unsigned int iDim = 0 ; iDim < dim ; iDim++ )
           {
-            if ( std::abs(values[(iQuad * dim + iDim) * numComponents + 0] - analyticValue1[iDim]) > 1e-8 )
+            if ( std::abs(values[(iQuad * dim + iDim) * numComponents + 0] - analyticValue1[iDim]) > gradientTolerance )
             {
               std::cout << " Component = 0 Dim = "<<iDim<<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue1[iDim]<<" interValue = "<<values[(iQuad * dim + iDim) * numComponents + 0]<<"\n";
               testPass = false;
             }
-            if ( std::abs(values[(iQuad * dim + iDim) * numComponents + 1] - analyticValue2[iDim]) > 1e-8 )
+            if ( std::abs(values[(iQuad * dim + iDim) * numComponents + 1] - analyticValue2[iDim]) > gradientTolerance )
             {
               std::cout << " Component = 1 Dim = "<<iDim<<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue2[iDim]<<" interValue = "<<values[(iQuad * dim + iDim) * numComponents + 1]<<"\n";
               testPass = false;

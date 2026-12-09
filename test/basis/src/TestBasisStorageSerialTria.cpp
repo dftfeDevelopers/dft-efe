@@ -1,3 +1,15 @@
+// What is tested: the shape function values dftefe stores for a cell
+// against the ones deal.II computes directly for the same cell and the
+// same quadrature rule.
+
+// Passes if: every stored value matches deal.II to 1e-6. Both come from
+// the same deal.II shape functions, so they should agree to roundoff and
+// this bound is loose; the largest difference is printed so it can be
+// tightened once a run says what it actually is. What the test really pins
+// is the storage layout: quadrature point slowest, node fastest.
+
+#include <cmath>
+#include <iomanip>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/CellMappingBase.h>
@@ -84,10 +96,6 @@ int main()
   const dftefe::utils::MemoryStorage<double, dftefe::utils::MemorySpace::HOST> &shapeFuncValue =
     feBasisData.getBasisDataInAllCells();
 
- for (auto it = shapeFuncValue.begin(); it != shapeFuncValue.end(); it++)
-   {
-     std::cout<<" value = "<<*it<<"\n";
-   }
 
 
 
@@ -132,7 +140,13 @@ int main()
 
   unsigned int iCell = 0;
 
+  // both sides are the same dealii shape functions, so the difference
+  // should sit at roundoff and this bound is loose
+  // run test
+  const double shapeValueTolerance = 1e-6;
+
   bool testPass = true;
+  double maxShapeValueDiff = 0.0;
   auto cell = dealiiDofHandler.begin_active();
   dealiiFeVal.reinit(cell);
 
@@ -142,9 +156,15 @@ int main()
     {
       for ( unsigned int jQuad = 0; jQuad < quadSize ; jQuad ++)
         {
-          if ( std::abs(dealiiFeVal.shape_value(iNode, jQuad) -
-                        *(shapeFuncValue.begin() + jQuad * dofs_per_cell +
-                          iNode)) > 1e-6 )
+          double shapeValueDiff =
+            std::abs(dealiiFeVal.shape_value(iNode, jQuad) -
+                     *(shapeFuncValue.begin() + jQuad * dofs_per_cell +
+                       iNode));
+          if ( shapeValueDiff > maxShapeValueDiff )
+            {
+              maxShapeValueDiff = shapeValueDiff;
+            }
+          if ( shapeValueDiff > shapeValueTolerance )
             {
               testPass  = false  ;
             }
@@ -152,6 +172,9 @@ int main()
     }
 
   std::cout<<" test status = "<<testPass<<"\n";
+  std::cout << std::setprecision(16)
+            << " largest shape value difference from dealii = "
+            << maxShapeValueDiff << "\n" << std::flush;
 
   int mpiFinalFlag = 0;
   dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);

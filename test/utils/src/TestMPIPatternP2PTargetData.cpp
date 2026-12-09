@@ -23,6 +23,16 @@
 /*
  * @author Bikash Kanungo
  */
+// What is tested: the target side of MPIPatternP2P, built from the index
+// layout in the accompanying data file.
+
+// Passes if: for every processor this rank sends owned data to, the number
+// of owned local indices the pattern reports equals the number the layout
+// implies, and the indices themselves match it exactly. All integer, so no
+// tolerance. Both conditions are checked on every rank and the verdict is
+// reduced across ranks, since a pattern can be self consistent on one rank
+// and disagree with its neighbour.
+
 
 #include <utils/TypeConfig.h>
 #include <utils/Exceptions.h>
@@ -56,6 +66,8 @@ int main()
 {
 
 #ifdef DFTEFE_WITH_MPI
+
+  bool allChecksPass = true;
   
   // initialize the MPI environment
   dftefe::utils::mpi::MPIInit(NULL, NULL);
@@ -166,9 +178,11 @@ int main()
 	std::to_string(iProc) + " The expected size is " + 
 	std::to_string(numOwnedIndices) + " and the size returned is " +
 	std::to_string(numOwnedIndicesFromMPIPatternP2P);
-      dftefe::utils::throwException(
-	  numOwnedIndices==numOwnedIndicesFromMPIPatternP2P, 
-	  msg);
+      if (!(numOwnedIndices==numOwnedIndicesFromMPIPatternP2P))
+      {
+        std::cout << msg << "\n";
+        allChecksPass = false;
+      }
 
       std::vector<size_type> ownedLocalIndicesFromMPIPatternP2PSTL(
 	  numOwnedIndices);
@@ -201,13 +215,46 @@ int main()
 	" Expected local owned indices: " + msg2 + "\n"
 	" Received local owned indices: " + msg1;
 
-      dftefe::utils::throwException(ownedLocalIndicesFromMPIPatternP2PSTL ==
-	  expectedOwnedLocalIndices, msg);
+      if (!(ownedLocalIndicesFromMPIPatternP2PSTL == expectedOwnedLocalIndices))
+      {
+        std::cout << msg << "\n";
+        allChecksPass = false;
+      }
 
     }
 
   }
 
+
+  // run test
+  bool testPass = false;
+  {
+    // a rank that fails locally must fail the whole test, so the flag is
+    // reduced over every rank before it is used
+    int localPass  = allChecksPass ? 1 : 0;
+    int globalPass = 0;
+    dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+      &localPass,
+      &globalPass,
+      1,
+      dftefe::utils::mpi::MPIInt,
+      dftefe::utils::mpi::MPIMin,
+      dftefe::utils::mpi::MPICommWorld);
+
+    std::cout << "local checks pass " << allChecksPass
+              << ", all ranks pass " << globalPass << "\n";
+
+    if (globalPass == 1)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
   dftefe::utils::mpi::MPIFinalize();
+  return testPass ? 0 : 1;
+#else
+  return 0;
 #endif  
 }

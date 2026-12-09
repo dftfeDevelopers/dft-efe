@@ -1,3 +1,13 @@
+// What is tested: the kohn sham operator apply on an ortho enriched basis,
+// through the identity that the kinetic, electrostatic and exchange
+// correlation components applied on their own add up to the whole, which
+// needs no reference data.
+
+// Passes if: on every rank, the sum of the three single component applies
+// matches the three component apply to a relative 1e-12, and none of the
+// four applies is zero. The sum alone is satisfied by a zero operator, so
+// the nonzero floor is what makes it mean anything.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -40,6 +50,7 @@
 #include <atoms/SphericalHarmonicFunctions.h>
 
 #include <iostream>
+#include <iomanip>
 
 using namespace dftefe;
 const utils::MemorySpace Host = utils::MemorySpace::HOST;
@@ -788,7 +799,7 @@ int main()
       std::shared_ptr<ksdft::Hamiltonian<std::complex<double>, double, Host>>>;
                                                                     
   std::vector<HamiltonianPtrVariant> hamiltonianComponentsVec{
-    /*hamitonianKin,*/ hamitonianElec/*, hamitonianXC*/};
+    hamitonianKin, hamitonianElec, hamitonianXC};
   // form the kohn sham operator
   
     std::shared_ptr<ksdft::KohnShamOperatorContextFE<double,
@@ -822,6 +833,102 @@ int main()
     for (int comp = 0 ; comp < numComponents ; comp++)
       rootCout << "Component "<<comp << ":" << X->l2Norms()[comp] << "," << Y->l2Norms()[comp] << "\n";
 
+  // run test
+  bool testPass = false;
+
+  // The operator sums the local part of every component into one cell wise
+  // matrix and adds the nonlocal parts, both linear, so the three components
+  // applied on their own have to add up to the whole.
+  const double componentSumTolerance = 1e-12;
+  const double nonTrivialNormFloor   = 1e-10;
+
+  std::vector<HamiltonianPtrVariant> kineticOnlyVec{hamitonianKin};
+  std::vector<HamiltonianPtrVariant> electrostaticOnlyVec{hamitonianElec};
+  std::vector<HamiltonianPtrVariant> excOnlyVec{hamitonianXC};
+
+  std::shared_ptr<ksdft::KohnShamOperatorContextFE<double, double, double,
+                                                   double, Host, dim>>
+    kineticOperator =
+    std::make_shared<ksdft::KohnShamOperatorContextFE<double, double, double,
+                                                      double, Host, dim>>(
+      basisManagerWaveFnMap, kineticOnlyVec, linAlgOpContext, 50, waveFnBatch);
+
+  std::shared_ptr<ksdft::KohnShamOperatorContextFE<double, double, double,
+                                                   double, Host, dim>>
+    electrostaticOperator =
+    std::make_shared<ksdft::KohnShamOperatorContextFE<double, double, double,
+                                                      double, Host, dim>>(
+      basisManagerWaveFnMap, electrostaticOnlyVec, linAlgOpContext, 50,
+      waveFnBatch);
+
+  std::shared_ptr<ksdft::KohnShamOperatorContextFE<double, double, double,
+                                                   double, Host, dim>>
+    excOperator =
+    std::make_shared<ksdft::KohnShamOperatorContextFE<double, double, double,
+                                                      double, Host, dim>>(
+      basisManagerWaveFnMap, excOnlyVec, linAlgOpContext, 50, waveFnBatch);
+
+  linearAlgebra::MultiVector<double, Host> YKin(*Y, 0.0);
+  linearAlgebra::MultiVector<double, Host> YElec(*Y, 0.0);
+  linearAlgebra::MultiVector<double, Host> YExc(*Y, 0.0);
+  linearAlgebra::MultiVector<double, Host> YPair(*Y, 0.0);
+  linearAlgebra::MultiVector<double, Host> YSum(*Y, 0.0);
+  linearAlgebra::MultiVector<double, Host> YDiff(*Y, 0.0);
+
+  kineticOperator->apply(*X, YKin);
+  electrostaticOperator->apply(*X, YElec);
+  excOperator->apply(*X, YExc);
+
+  std::vector<double> onesCoeff(numComponents, 1.0);
+  std::vector<double> negOnesCoeff(numComponents, -1.0);
+  linearAlgebra::add(onesCoeff, YKin, onesCoeff, YElec, YPair);
+  linearAlgebra::add(onesCoeff, YPair, onesCoeff, YExc, YSum);
+  linearAlgebra::add(onesCoeff, YSum, negOnesCoeff, *Y, YDiff);
+
+  // A zero operator would satisfy the sum trivially, so every piece of it
+  // has to be nonzero before the agreement means anything.
+  std::cout << std::setprecision(16);
+
+  bool   componentsSumToWhole = true;
+  bool   appliesAreNonTrivial = true;
+  double maxComponentSumError = 0.0;
+
+  for (unsigned int comp = 0; comp < numComponents; comp++)
+  {
+    const double relativeError =
+      YDiff.l2Norms()[comp] / Y->l2Norms()[comp];
+    if (relativeError > maxComponentSumError)
+      maxComponentSumError = relativeError;
+    if (relativeError > componentSumTolerance)
+      componentsSumToWhole = false;
+
+    if (Y->l2Norms()[comp] < nonTrivialNormFloor ||
+        YKin.l2Norms()[comp] < nonTrivialNormFloor ||
+        YElec.l2Norms()[comp] < nonTrivialNormFloor ||
+        YExc.l2Norms()[comp] < nonTrivialNormFloor)
+      appliesAreNonTrivial = false;
+
+    rootCout << "component " << comp
+             << " kinetic " << YKin.l2Norms()[comp] << ", electrostatic "
+             << YElec.l2Norms()[comp] << ", exchange correlation "
+             << YExc.l2Norms()[comp] << ", whole " << Y->l2Norms()[comp]
+             << ", relative sum error " << relativeError << "\n";
+  }
+
+  int localPass  = (componentsSumToWhole && appliesAreNonTrivial) ? 1 : 0;
+  int globalPass = 0;
+  utils::mpi::MPIAllreduce<Host>(&localPass,
+                                 &globalPass,
+                                 1,
+                                 utils::mpi::MPIInt,
+                                 utils::mpi::MPIMin,
+                                 comm);
+
+  if (globalPass == 1)
+    testPass = true;
+
+  rootCout << " test status = " << testPass << "\n";
+
   //gracefully end MPI
 
   int mpiFinalFlag = 0;
@@ -830,4 +937,6 @@ int main()
   {
     utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

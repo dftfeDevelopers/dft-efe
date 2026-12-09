@@ -1,3 +1,12 @@
+// What is tested: interpolation of a known polynomial onto quadrature
+// points through an inhomogeneous constraint matrix, where constrained
+// nodes carry a prescribed nonzero value.
+
+// Passes if: every quadrature value matches the analytic polynomial to
+// 1e-8. The polynomial is of degree feDegree, so it lies exactly in the FE
+// space and interpolation is exact; the bound covers arithmetic only. The
+// inhomogeneity is the point: dropping it leaves the boundary wrong.
+
 #include <linearAlgebra/MultiVector.h>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
@@ -264,6 +273,9 @@ int main()
 
   const std::vector<dftefe::utils::Point> & locQuadPoints = quadRuleContainer->getRealPoints();
 
+  // run test
+  const double interpolationTolerance = 1e-8;
+
   bool testPass = true;
   dftefe::size_type count = 0;
   for( auto it  = quadValuesContainer.begin() ; it != quadValuesContainer.end() ; it++ )
@@ -274,7 +286,7 @@ int main()
 
       double analyticValue = interpolatePolynomial (xLoc, yLoc, zLoc);
 
-      if ( std::abs((*it) - analyticValue) > 1e-8 )
+      if ( std::abs((*it) - analyticValue) > interpolationTolerance )
         {
          std::cout<<" id = "<<count <<" x = "<<xLoc<<" y  = "<<yLoc<<" z = "<<zLoc<<" analVal = "<<analyticValue<<" interValue = "<<(*it)<<"\n";
          testPass = false;

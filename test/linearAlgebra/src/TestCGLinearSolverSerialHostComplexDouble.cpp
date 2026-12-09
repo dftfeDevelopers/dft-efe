@@ -19,433 +19,57 @@
  *   <https://www.gnu.org/licenses/>.                                         *
  ******************************************************************************/
 
-/*
- * @author Bikash Kanungo
- */
 
-/*
- * @brief This example tests the linear Conjugate Gradient (CG) algorithm for 
- * a complex Hermitian positive definite matrix on HOST (CPU). We create a random Hermitian
- * positive definite matrix and constrain its condition number to a pre-defined
- * value. The size of the matrix and its pre-defined condition number are
- * hard-coded at the beginning of the main() function. Further, the various 
- * tolerances for the CG solver are also hard-coded at the beginning of the 
- * main() function.
- */
+// What is tested: a CG solve of A x = b for a complex hermitian positive
+// definite A on the host, against the solution from direct inversion.
 
-#include <iomanip>
-#include <stdexcept>
-#include <cmath>
-#include <memory>
-#include <complex>
-#include <linearAlgebra/BlasLapack.h>
-#include <linearAlgebra/MultiVector.h>
-#include <linearAlgebra/CGLinearSolver.h>
-#include <linearAlgebra/LapackAPIWrapper.h>
-#include <linearAlgebra/LinearSolverFunction.h>
-#include <utils/MPITypes.h>
-#include <utils/RandNumGen.h>
+// Passes if: the relative L2 difference between the two solutions is below
+// 1e-14 * conditionNumber. A is generated at random and then linearly
+// transformed so its spectrum spans eigLow to eigLow * conditionNumber,
+// which fixes the conditioning at 1e6 rather than leaving it to chance.
+// The bound scales with the condition number because that is how far a
+// backward stable solve can drift from the exact inverse.
 
-using namespace dftefe;
-
-namespace 
-{
-  template <typename T>
-    std::string
-    toStringWithPrecision(const T a_value, const int n)
-    {
-      std::ostringstream out;
-      out.precision(n);
-      out << std::fixed << a_value;
-      return out.str();
-    }
-
-  void inverse(std::complex<double> * A, int N)
-  {
-    int *IPIV = new int[N];
-
-    linearAlgebra::blasLapack::lapackWrapper::getrf<std::complex<double>>(
-      N, N, A, N, IPIV);
-    linearAlgebra::blasLapack::lapackWrapper::getri<std::complex<double>>(
-      N, A, N, IPIV);
-
-    delete[] IPIV;
-  }
-  
-  void getEigenvalues(std::complex<double> * A, double * eigs, int N)
-  {
-    linearAlgebra::blasLapack::lapackWrapper::heevd<std::complex<double>>(
-      'N', 'U', N, A, N, eigs);
-  }
-  
-  template<typename T>
-    void
-    linearTransformMatrix(std::vector<T> & A, const T a, const T b, int N)
-    {
-      for(unsigned int i = 0; i < N; ++i)
-      {
-        for(unsigned int j = 0; j < N; ++j)
-	{
-	  A[i*N+j] *= a;
-	}
-	A[i*N+i] += b;
-      }
-    }
-
-  template <typename T>
-    inline T
-    conjugate(const T &x)
-    {
-      return std::conj(x);
-    }
-
-  template <>
-    inline double
-    conjugate(const double &x)
-    {
-      return x;
-    }
-
-  template <>
-    inline float
-    conjugate(const float &x)
-    {
-      return x;
-    }
-
-  template <typename T>
-    class RandMatHermitianPositiveDefiniteMatGen
-    {
-      public:
-	RandMatHermitianPositiveDefiniteMatGen(const unsigned int N):
-	  d_A(N*N, T(0.0))
-      {
-	std::vector<T> BMat(N*N);
-        std::vector<T> BTMat(N*N);
-        // random symmetrix matrix
-        utils::RandNumGen<T> rng(T(0.0), T(1.0));
-        for(unsigned int i = 0; i < N; ++i)
-        {
-          for(unsigned int j = 0; j < N; ++j)
-          {
-            const T x = rng.generate(); 
-            BMat[i*N + j] = x;
-            BTMat[j*N+i] =  conjugate(x);
-          }
-	}
-	
-	// Create a positive semi-definite matrix 
-        // A = B^* B (i.e., B-adjoint times B)
-        // Use dgemms to accelerate this
-        for(unsigned int i = 0; i < N; ++i)
-        {
-          for(unsigned int j = 0; j < N; ++j)
-          {
-            for (unsigned int k = 0 ; k < N ; ++k)
-            {
-              d_A[i*N + j] += BTMat[i*N+k] * BMat[k*N+j];
-            }
-          }
-	}
-
-
-      }
-	std::vector<T> getA() const 
-	{
-	  return d_A;
-	}
-
-      private:
-	std::vector<T> d_A;
-    };
-
-  //
-  // A test OperatorContext for Ax
-  //
-  template <typename ValueTypeOperator,
-	   typename ValueTypeOperand>
-	     class OperatorContextA: public linearAlgebra::OperatorContext<ValueTypeOperator, ValueTypeOperand ,utils::MemorySpace::HOST>
-	   {
-	     public:
-	       OperatorContextA(const std::vector<ValueTypeOperator> & A, const unsigned int N):
-		 d_N(N),
-		 d_A(A)
-	     {
-	     }
-
-	       void
-		 apply(linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> &x,
-		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     utils::MemorySpace::HOST> &                        y, bool updateGhostX = false, bool updateGhostY = false) const override 
-		 {
-		   using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
-		   y.setValue(ValueType());
-		   for(unsigned int i = 0; i < d_N; ++i)
-		   {
-		     for(unsigned int j = 0; j < d_N; ++j)
-		       *(y.data() + i) += d_A[i*d_N+j]*(*(x.data()+j));
-		   }
-		 }
-
-	     private:
-	       unsigned int d_N;
-	       std::vector<ValueTypeOperator> d_A;
-	   };// end of clas OperatorContextA
-
-  //
-  // A test OperatorContext for Jacobi preconditioner
-  //
-  template <typename ValueTypeOperator,
-	   typename ValueTypeOperand>
-	     class OperatorContextJacobiPC: public linearAlgebra::OperatorContext<ValueTypeOperator, ValueTypeOperand, utils::MemorySpace::HOST>
-	   {
-	     public:
-	       OperatorContextJacobiPC(const std::vector<ValueTypeOperator> & diag):
-		 d_N(diag.size()),
-		 d_diag(diag)
-	     {}
-
-	       void
-		 apply(linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> &x,
-		     linearAlgebra::MultiVector<linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>,
-		     utils::MemorySpace::HOST> &                        y, bool updateGhostX = false, bool updateGhostY = false) const override 
-		 {
-		   using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
-		   y.setValue(ValueType(0.0));
-		   for(unsigned int i = 0; i < d_N; ++i)
-		   {
-		     *(y.data() + i)= (1.0/d_diag[i])*(*(x.data()+i));
-		   }
-		 }
-
-	     private:
-	       unsigned int d_N;
-	       std::vector<ValueTypeOperator> d_diag;
-	   };// end of clas OperatorContextA
-
-  //
-  // A test LinearSovlerFunction
-  //
-  template <typename ValueTypeOperator,
-	   typename ValueTypeOperand>
-	     class LinearSolverFunctionTest: public linearAlgebra::LinearSolverFunction<ValueTypeOperator, ValueTypeOperand, utils::MemorySpace::HOST>
-	   {
-	     public:
-	       using ValueType = linearAlgebra::blasLapack::scalar_type<ValueTypeOperator, ValueTypeOperand>;
-
-	     public:
-	       LinearSolverFunctionTest(const std::vector<ValueTypeOperator> & A, const std::vector<ValueType> & b, const unsigned int N, 
-		   std::shared_ptr<linearAlgebra::LinAlgOpContext<utils::MemorySpace::HOST>> laoc ):
-		 d_N(N),
-		 d_x(static_cast<dftefe::size_type>(N),
-		     static_cast<dftefe::size_type>(1),
-		     laoc,
-		     ValueType(0.0)),
-		 d_b(static_cast<dftefe::size_type>(N),
-		     static_cast<dftefe::size_type>(1),
-		     laoc,
-		     ValueType(0.0))
-	     {
-	       d_AxContext = std::make_shared<OperatorContextA<ValueTypeOperator, ValueTypeOperand>>(A,N);
-	       std::vector<ValueTypeOperator> diag(N,ValueTypeOperator(0.0));
-	       for(unsigned int i = 0; i < N; ++i)
-		 diag[i] = A[i*N+i];
-	       d_PCContext = std::make_shared<OperatorContextJacobiPC<ValueTypeOperator, ValueTypeOperand>>(diag);
-	       for(unsigned int i = 0; i < N; ++i)
-	       {
-		 *(d_b.data() + i) = b[i];
-	       }
-	     }
-
-	       ~LinearSolverFunctionTest() = default;
-
-	       const linearAlgebra::OperatorContext<ValueTypeOperator,
-		     ValueTypeOperand,
-		     utils::MemorySpace::HOST> &
-		       getAxContext() const override 
-		       {
-			 return *d_AxContext;
-
-		       }
-
-	       const linearAlgebra::OperatorContext<ValueTypeOperator,
-		     ValueTypeOperand,
-		     utils::MemorySpace::HOST> &
-		       getPCContext() const override 
-		       {
-			 return *d_PCContext;
-		       }
-
-	       void
-		 setSolution(const linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> &x) override 
-		 {
-		   d_x = x;
-		 }
-
-	       void
-		 getSolution(linearAlgebra::MultiVector<
-                  ValueTypeOperand, utils::MemorySpace::HOST> &solution) override 
-		 {
-		   solution = d_x;
-		 }
-
-
-	       const linearAlgebra::MultiVector<ValueType, utils::MemorySpace::HOST> &
-		 getRhs() const override 
-		 {
-		   return d_b;
-		 }
-
-	       const linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> &
-		 getInitialGuess() const override   
-		 {
-		   //linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> z(d_x, 0.0);
-		   return d_x;
-		 }
-
-	       const utils::mpi::MPIComm &
-		 getMPIComm() const override 
-		 {
-		   return utils::mpi::MPICommSelf;
-		 }
-
-	     private:
-	       unsigned int d_N;
-	       std::shared_ptr<linearAlgebra::OperatorContext<ValueTypeOperator, ValueTypeOperand, utils::MemorySpace::HOST>> d_AxContext;
-	       std::shared_ptr<linearAlgebra::OperatorContext<ValueTypeOperator, ValueTypeOperand, utils::MemorySpace::HOST>> d_PCContext;
-	       linearAlgebra::MultiVector<ValueTypeOperand, utils::MemorySpace::HOST> d_x;
-	       linearAlgebra::MultiVector<ValueType, utils::MemorySpace::HOST> d_b;
-
-
-	   }; // end of clas LinearSolverFunctionTest
-
-
-}// end of local namespace  
+#include "CGLinearSolverSerialTest.h"
 
 int main()
 {
-  /////////////////////////////////////////////////////
-  ////						   ////	
-  //// Start of setting parameters for the test    ////
-  ////						   ////
-  /////////////////////////////////////////////////////
-
-  //
-  // matrix parameters
-  //
-
-  // size of the matrix
-  const unsigned int N = 100;
-  // pre-defined condition number of the matrix
-  const double conditionNumber = 1e6;
-  // set the lowest eigenvalue for the matrix
-  const double eigLow = 1e-3;
-  // set the highest eigenvalue for the matrix in accordance with the lowest
-  // eigenvalue and the condition number
-  const double eigHigh= eigLow*conditionNumber;
-  
- 
-  //
-  // CG parameters
-  //
-
-  // absolute tolerance for the residual (r = Ax - b) in the linear solve
-  const double absTol = 1e-12;
-  // relative tolerance for the residual (r = Ax - b) in the linear solve
-  const double relTol = 1e-15;
-  // tolerance for divergence of the residual 
-  // (i.e., exit CG solver if the residual exceeds this value)
-  const double resDivTol = 1e10;
-  // tolerance to check accuracy of exact x (x = A^{-1}b) and the x from the 
-  // CG linear solver
-  const double diffRelTol = 1e-14*conditionNumber;
-  // Max. iterations for the CG linear solver
-  const unsigned int maxIter = 3*N;
-  
-  /////////////////////////////////////////////////////
-  ////						   ////	
-  ////   End of setting parameters for the test    ////
-  ////						   ////
-  /////////////////////////////////////////////////////
-
-  //
-  // initialize MPI
-  //
   int mpiInitFlag = 0;
-  utils::mpi::MPIInitialized(&mpiInitFlag);
+  dftefe::utils::mpi::MPIInitialized(&mpiInitFlag);
   if(!mpiInitFlag)
   {
-    utils::mpi::MPIInit(NULL, NULL);
+    dftefe::utils::mpi::MPIInit(NULL, NULL);
   }
 
-  const utils::MemorySpace Host = dftefe::utils::MemorySpace::HOST;
+  // the inputs and the expected values live here, not in the shared body,
+  // so a device variant can differ in both
+  const unsigned int N               = 100;
+  const double       conditionNumber = 1e6;
+  const double       eigLow          = 1e-3;
+  const double       absTol          = 1e-12;
+  const double       relTol          = 1e-15;
+  const double       resDivTol       = 1e10;
+  const double       diffRelTol      = 1e-14*conditionNumber;
+  const unsigned int maxIter         = 3*N;
 
-  std::shared_ptr<dftefe::linearAlgebra::LinAlgOpContext
-    <Host>> laoc = 
-    std::make_shared<dftefe::linearAlgebra::LinAlgOpContext
-    <Host>>();
+  bool testPass =
+    dftefe::cgLinearSolverSerialTest::runTest<std::complex<double>,
+                                              dftefe::utils::MemorySpace::HOST>(
+      N,
+      conditionNumber,
+      eigLow,
+      absTol,
+      relTol,
+      resDivTol,
+      diffRelTol,
+      maxIter);
 
-  //
-  // create random symmetric positive definite matrix
-  //
-  RandMatHermitianPositiveDefiniteMatGen<std::complex<double>> rMatGen(N);
-  std::vector<std::complex<double>> A = rMatGen.getA();
-  
-  // evaluate the eigenvalues of A
-  std::vector<std::complex<double>> ACopy(A);
-  std::vector<double> eigs(N);
-  getEigenvalues(&ACopy[0], &eigs[0], N);
-  std::sort(eigs.begin(), eigs.end());
-  double eig1 = eigs[0];
-  double eig2 = eigs[N-1];
-
-  // linearly transform A to map the eigenvalues to eigLow and eigHigh
-  const double u = (eigLow-eigHigh)/(eig1-eig2);
-  const double v = (eigHigh*eig1 - eigLow*eig2)/(eig1-eig2);
-  std::complex<double> alpha(u,0.0);
-  std::complex<double> beta(v,0.0);
-  linearTransformMatrix(A, alpha, beta, N);
-  
-  std::vector<std::complex<double>> b(N,0.0);
-  utils::RandNumGen<std::complex<double>> rng(0.0, 1.0);
-  for(unsigned int i = 0; i < N; ++i)
-    b[i] = rng.generate();
-
-  std::vector<std::complex<double>> AInv(A);
-  inverse(AInv.data(), N);
-  std::vector<std::complex<double>> x(N,0.0);
-  for(unsigned int i = 0; i < N; ++i)
-  {
-    for(unsigned int j = 0; j < N; ++j)
-      x[i] += AInv[i*N + j]*b[j];
-  }
-
-  LinearSolverFunctionTest<std::complex<double>, std::complex<double>> lsf(A, b, N, laoc);
-  linearAlgebra::CGLinearSolver<std::complex<double>, std::complex<double>, Host> cgls(maxIter, absTol, relTol, resDivTol, linearAlgebra::LinearAlgebraProfiler()); 
-  linearAlgebra::LinearSolverError err = cgls.solve(lsf);
-  linearAlgebra::MultiVector<std::complex<double>, Host> xcg;
-  lsf.getSolution(xcg);
-  const linearAlgebra::MultiVector<std::complex<double>, utils::MemorySpace::HOST> &bVec = lsf.getRhs();
-  const std::vector<double> bNorm = bVec.l2Norms();
-  double diffRelL2 = 0.0;
-  for(unsigned int i = 0; i < N; ++i)
-    diffRelL2 += pow(std::abs(x[i] - *(xcg.data()+i)), 2.0);
-
-  diffRelL2 = sqrt(diffRelL2)/bNorm[0];
-  utils::throwException(diffRelL2 < diffRelTol, 
-      "TestCGLinearSolverSerialHostComplexDouble.cpp failed. "
-      "L2 norm tolerance required: " + 
-      toStringWithPrecision(diffRelTol, 16) + 
-      ", L2 norm attained: " + 
-      toStringWithPrecision(diffRelL2, 16));
-
-  //
-  // gracefully end MPI
-  //
   int mpiFinalFlag = 0;
-  utils::mpi::MPIFinalized(&mpiFinalFlag);
+  dftefe::utils::mpi::MPIFinalized(&mpiFinalFlag);
   if(!mpiFinalFlag)
   {
-    utils::mpi::MPIFinalize();
+    dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

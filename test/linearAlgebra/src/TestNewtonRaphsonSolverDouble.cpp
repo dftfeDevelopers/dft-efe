@@ -35,7 +35,19 @@
  */
 
 
+// What is tested: the newton raphson solver on two problems, the quadratic
+// f(x) = x*x + 2x + 1 = (x+1)^2 and the fermi energy of 15 eigenvalues at
+// T = 10 with one electron.
+
+// Passes if: both solves report success; the quadratic returns its root -1
+// and leaves a zero residual; and the fermi solve leaves a zero occupancy
+// residual. The quadratic has a double root, so newton converges linearly
+// and reaches only about the square root of the residual tolerance, which
+// is why the root bound is far looser than the residual bound.
+
 #include <iomanip>
+#include <sstream>
+#include <utils/Exceptions.h>
 #include <stdexcept>
 #include <cmath>
 #include <memory>
@@ -134,8 +146,6 @@ namespace test
         retValue = (beta * std::exp(factor) / (1.0 + std::exp(factor)) /
                 (1.0 + std::exp(factor)));
 
-      std::cout << "Der: " << factor << ", " << retValue << "\n";
-
       return  retValue;
     }
 
@@ -217,13 +227,26 @@ namespace test
 int main()
 {
 
+  // (x+1)^2 has its only root at -1. It is a double root, so newton
+  // converges linearly and reaches about the square root of the residual
+  // tolerance, which is why the root bound is far looser than the residual
+  const double rootExpected          = -1.0;
+  const double rootTolerance         = 1e-4;
+  const double residualExpected      = 0.0;
+  const double residualTolerance     = 1e-8;
+  const double occupancyResidualTolerance = 1e-8;
+
   test::FunctionTest<double> *lsf = new test::FunctionTest<double>();
-  linearAlgebra::NewtonRaphsonSolver<double> nrs(5e1, 1e-10, 1e-14); 
+  linearAlgebra::NewtonRaphsonSolver<double> nrs(5e1, 1e-10, 1e-14);
   linearAlgebra::NewtonRaphsonError err = nrs.solve(*lsf);
   double solution;
   lsf->getSolution(solution);
   std::cout << solution << "\n";
   std::cout << err.msg <<"\n";
+
+  const bool   quadraticSuccess  = err.isSuccess;
+  const double quadraticRoot     = solution;
+  const double quadraticResidual = lsf->getValue(solution);
   delete lsf;
 
   test::FractionalOccupancyFunction *lsf1 = new test::FractionalOccupancyFunction
@@ -237,6 +260,44 @@ int main()
   lsf1->getSolution(solution);
   std::cout << solution << "\n";
   std::cout << err.msg <<"\n";
+
+  const bool   occupancySuccess  = err.isSuccess;
+  const double occupancyResidual = lsf1->getValue(solution);
   delete lsf1;
 
+  // run test
+  bool testPass = false;
+  {
+    const double rootExpected               = -1.0;
+    const double rootTolerance              = 1e-4;
+    const double residualExpected           = 0.0;
+    const double residualTolerance          = 1e-8;
+    const double occupancyResidualExpected  = 0.0;
+    const double occupancyResidualTolerance = 1e-8;
+
+    std::cout << std::setprecision(16)
+              << "quadratic: success " << quadraticSuccess << ", root "
+              << quadraticRoot << " expected " << rootExpected
+              << " to " << rootTolerance << ", residual "
+              << quadraticResidual << " expected " << residualExpected
+              << " to " << residualTolerance
+              << "; fermi: success " << occupancySuccess
+              << ", occupancy residual " << occupancyResidual
+              << " expected " << occupancyResidualExpected << " to "
+              << occupancyResidualTolerance << "\n";
+
+    if (quadraticSuccess &&
+        occupancySuccess &&
+        std::abs(quadraticRoot - rootExpected) < rootTolerance &&
+        std::abs(quadraticResidual - residualExpected) < residualTolerance &&
+        std::abs(occupancyResidual - occupancyResidualExpected) <
+          occupancyResidualTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
+  return testPass ? 0 : 1;
 }

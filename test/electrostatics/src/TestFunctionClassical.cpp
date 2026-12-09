@@ -1,3 +1,12 @@
+// What is tested: a Poisson solve with inhomogeneous dirichlet data on a
+// classical basis, one component, for rho = 1 with the analytic potential
+// -(x^2+y^2+z^2)/6, which satisfies -laplacian V = rho.
+
+// Passes if: the relative L2 error of the solve against that potential is
+// within 1e-8. The potential is quadratic and feDegree is 3, so it lies in
+// the FE space exactly; what is left is the CG tolerance rather than
+// discretisation error, which is why the bound is tight.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -19,6 +28,7 @@
 #include <vector>
 #include <cmath>
 #include <memory>
+#include <linearAlgebra/MultiVector.h>
 #include <linearAlgebra/LinearSolverFunction.h>
 #include <electrostatics/PoissonLinearSolverFunctionFE.h>
 #include <linearAlgebra/LinearAlgebraProfiler.h>
@@ -34,6 +44,9 @@
 #include <deal.II/dofs/dof_tools.h>
 
 #include <iostream>
+#include <iomanip>
+#include <sstream>
+#include <utils/Exceptions.h>
 
 // operator - nabla^2 in weak form
 // operand - V_H
@@ -304,6 +317,56 @@ int main()
 
    std::cout<<"solution norm: "<<solution->l2Norms()[0]<<", potential analytical norm: "<<vh->l2Norms()[0]<<"\n";
 
+  std::shared_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
+   error = std::make_shared<
+    dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>(
+      mpiPatternP2PPotential, linAlgOpContext, numComponents, double());
+
+  std::vector<double> ones(0);
+  ones.resize(numComponents, (double)1.0);
+  std::vector<double> nOnes(0);
+  nOnes.resize(numComponents, (double)-1.0);
+
+  dftefe::linearAlgebra::add(ones, *solution, nOnes, *vh, *error);
+
+  double maxRelativeError = 0.0;
+  dftefe::size_type maxRelativeErrorComp = 0;
+  for(dftefe::size_type iComp = 0 ; iComp < numComponents ; iComp ++)
+  {
+    double relativeError = error->l2Norms()[iComp] / vh->l2Norms()[iComp];
+    if(relativeError > maxRelativeError)
+    {
+      maxRelativeError = relativeError;
+      maxRelativeErrorComp = iComp;
+    }
+  }
+
+  std::ostringstream relativeErrorMsg;
+  relativeErrorMsg << std::setprecision(16)
+    << "The solve does not match the analytic potential. Largest relative "
+    << "error is " << maxRelativeError << " at component "
+    << maxRelativeErrorComp;
+  std::cout << relativeErrorMsg.str() << "\n" << std::flush;
+  // run test
+  bool testPass = false;
+  {
+    // potential is -(x^2+y^2+z^2)/6, a quadratic, and feDegree is 3, so it
+    // lies in the FE space exactly. What is left is the CG tolerance rather
+    // than discretisation error, which is why this bound is tight.
+    const double relativeL2ErrorExpected  = 0.0;
+    const double relativeL2ErrorTolerance = 1e-8;
+
+    if (std::abs(maxRelativeError - relativeL2ErrorExpected) <
+        relativeL2ErrorTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n"
+            << std::flush;
+
+
 //  for (unsigned int i = 0 ; i < solution.locallyOwnedSize() ; i++)
 //   {
 //     std::cout << "solution[" <<i<<"] : "<< *(solution.data()+i) << ","<<"exact["<<i<<"] : "<<*(vh->data()+i)<<"\n";
@@ -317,4 +380,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

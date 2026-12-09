@@ -24,6 +24,16 @@
 */
 
 // For the Base class
+// What is tested: AtomIdsPartition over the atoms in AtomData.in, run on
+// 2 ranks.
+
+// Passes if: the per processor counts sum to the number of atoms read;
+// the cumulative vector is their inclusive prefix sum and ends at that
+// total; oldAtomIds and newAtomIds are mutual inverses; the locally owned
+// list matches this rank's count and stays in range; and all ranks hold
+// the same replicated vectors, which is checked by reducing them with both
+// MIN and MAX and requiring the two agree. All integer, so no tolerance.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/AtomIdsPartition.h>
@@ -143,7 +153,6 @@ int main()
 
     // Use the atomidsPartition object
 
-    bool testPass = false;
     std::vector<dftefe::size_type> nAtoms;
 
     std::shared_ptr<dftefe::basis::AtomIdsPartition<dim>> atomIdsPartition =
@@ -171,4 +180,130 @@ int main()
     for( auto i:atomIdsPartition->locallyOwnedAtomIds())
         std::cout<<i<<",";
 
+
+  // run test
+  bool testPass = false;
+  {
+    const dftefe::size_type nAtomsExpected = atomCoordinatesVec.size();
+
+    const std::vector<dftefe::size_type> &nAtomIdsInProcessor =
+      atomIdsPartition->nAtomIdsInProcessor();
+    const std::vector<dftefe::size_type> &nAtomIdsInProcessorCumulative =
+      atomIdsPartition->nAtomIdsInProcessorCumulative();
+    const std::vector<dftefe::size_type> &oldAtomIds =
+      atomIdsPartition->oldAtomIds();
+    const std::vector<dftefe::size_type> &newAtomIds =
+      atomIdsPartition->newAtomIds();
+    const std::vector<dftefe::size_type> &locallyOwnedAtomIds =
+      atomIdsPartition->locallyOwnedAtomIds();
+
+    // the atoms must be conserved: one entry per processor, summing to the
+    // number of atoms read from the input file
+    bool countsConserved =
+      (nAtomIdsInProcessor.size() == (dftefe::size_type)numProcs);
+    dftefe::size_type nAtomsOverProcessors = 0;
+    for (dftefe::size_type i = 0; i < nAtomIdsInProcessor.size(); i++)
+      nAtomsOverProcessors = nAtomsOverProcessors + nAtomIdsInProcessor[i];
+    if (nAtomsOverProcessors != nAtomsExpected)
+      countsConserved = false;
+
+    // the cumulative vector is the inclusive prefix sum of the counts
+    bool cumulativeMatches =
+      (nAtomIdsInProcessorCumulative.size() == nAtomIdsInProcessor.size());
+    dftefe::size_type runningSum = 0;
+    for (dftefe::size_type i = 0;
+         i < nAtomIdsInProcessor.size() &&
+         i < nAtomIdsInProcessorCumulative.size(); i++)
+    {
+      runningSum = runningSum + nAtomIdsInProcessor[i];
+      if (nAtomIdsInProcessorCumulative[i] != runningSum)
+        cumulativeMatches = false;
+    }
+    if (nAtomIdsInProcessorCumulative.empty() ||
+        nAtomIdsInProcessorCumulative.back() != nAtomsExpected)
+      cumulativeMatches = false;
+
+    // old and new ids are mutual inverses, so composing them is identity
+    bool idsBiject = (oldAtomIds.size() == nAtomsExpected &&
+                      newAtomIds.size() == nAtomsExpected);
+    for (dftefe::size_type i = 0;
+         i < nAtomsExpected && idsBiject; i++)
+    {
+      if (oldAtomIds[i] >= nAtomsExpected ||
+          newAtomIds[i] >= nAtomsExpected ||
+          newAtomIds[oldAtomIds[i]] != i)
+        idsBiject = false;
+    }
+
+    bool ownershipMatches =
+      (locallyOwnedAtomIds.size() == nAtomIdsInProcessor[rank]);
+    for (dftefe::size_type i = 0; i < locallyOwnedAtomIds.size(); i++)
+    {
+      if (locallyOwnedAtomIds[i] >= nAtomsExpected)
+        ownershipMatches = false;
+    }
+
+    // every vector above is replicated on all ranks, so a rank checking its
+    // own copy alone cannot see the ranks disagreeing. Reducing with MIN
+    // and with MAX and requiring they match is what catches that.
+    std::vector<dftefe::size_type> replicated(0);
+    replicated.resize(nAtomIdsInProcessor.size() + 2 * nAtomsExpected, 0);
+    for (dftefe::size_type i = 0; i < nAtomIdsInProcessor.size(); i++)
+      replicated[i] = nAtomIdsInProcessor[i];
+    for (dftefe::size_type i = 0; i < nAtomsExpected; i++)
+    {
+      replicated[nAtomIdsInProcessor.size() + i] = oldAtomIds[i];
+      replicated[nAtomIdsInProcessor.size() + nAtomsExpected + i] =
+        newAtomIds[i];
+    }
+
+    std::vector<dftefe::size_type> replicatedMin(0);
+    replicatedMin.resize(replicated.size(), 0);
+    std::vector<dftefe::size_type> replicatedMax(0);
+    replicatedMax.resize(replicated.size(), 0);
+
+    dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+      replicated.data(),
+      replicatedMin.data(),
+      replicated.size(),
+      dftefe::utils::mpi::MPIUnsignedLong,
+      dftefe::utils::mpi::MPIMin,
+      mpi_communicator);
+
+    dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+      replicated.data(),
+      replicatedMax.data(),
+      replicated.size(),
+      dftefe::utils::mpi::MPIUnsignedLong,
+      dftefe::utils::mpi::MPIMax,
+      mpi_communicator);
+
+    bool ranksAgree = true;
+    for (dftefe::size_type i = 0; i < replicated.size(); i++)
+    {
+      if (replicatedMin[i] != replicatedMax[i])
+        ranksAgree = false;
+    }
+
+    bool totalMatches =
+      (atomIdsPartition->nTotalAtomIds() == nAtomsExpected);
+
+    std::cout << "\natoms " << nAtomsExpected << ", counts conserved "
+              << countsConserved << ", cumulative matches "
+              << cumulativeMatches << ", ids biject " << idsBiject
+              << ", ownership matches " << ownershipMatches
+              << ", ranks agree " << ranksAgree << ", total matches "
+              << totalMatches << "\n";
+
+    if (countsConserved && cumulativeMatches && idsBiject &&
+        ownershipMatches && ranksAgree && totalMatches)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
+
+  return testPass ? 0 : 1;
 }

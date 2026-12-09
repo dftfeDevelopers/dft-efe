@@ -1,3 +1,13 @@
+// What is tested: the classical FE overlap matrix and its GLL inverse,
+// through the round trip M (M^-1 X) and comparing against X.
+
+// Passes if: the largest relative error over the components is within
+// 1e-10. M and M^-1 come from the same data storages and the GLL inverse
+// is applied directly rather than through a solve, so the round trip is
+// exact up to roundoff and is not limited by a solver tolerance. The error
+// vector was already being formed here; it was only ever printed.
+
+#include <iomanip>
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -214,6 +224,9 @@ int main()
         }
     }
 
+    X->updateGhostValues();
+    basisManager->getConstraints().distributeParentToChild(*X, X->getNumberComponents());
+
     // Create OperatorContext for Basisoverlap
     std::shared_ptr<const dftefe::basis::CFEOverlapOperatorContext<double,
                                                   double,
@@ -262,7 +275,39 @@ int main()
                                                               1);   
   dftefe::linearAlgebra::add(ones, *X, nOnes, *Z, *error);
 
-    std::cout<<"No of dofs: "<< basisDofHandler->nGlobalNodes() <<", error norm: "<<error->l2Norms()[0]<<", relative error: "<<(error->l2Norms()[0]/Z->l2Norms()[0])<<"\n";
+  // run test
+  bool testPass = false;
+  {
+    // FE_Q uses gauss lobatto nodes from degree 3 up, so with GLL quadrature
+    // the overlap is diagonal and its inverse is exact. The inverse condenses
+    // constrained dofs onto their parents, so X has to be made constraint
+    // consistent above for the round trip to return it.
+    const double maxRelativeErrorTolerance = 1e-10;
+
+    double       maxRelativeError     = 0.0;
+    unsigned int maxRelativeErrorComp = 0;
+    for (unsigned int comp = 0 ; comp < numComponents ; comp++)
+    {
+      double relativeError = error->l2Norms()[comp] / Z->l2Norms()[comp];
+      if (relativeError > maxRelativeError)
+      {
+        maxRelativeError     = relativeError;
+        maxRelativeErrorComp = comp;
+      }
+    }
+
+    std::cout << std::setprecision(16) << "No of dofs: "
+              << basisDofHandler->nGlobalNodes() << ", largest relative error "
+              << maxRelativeError << " at component " << maxRelativeErrorComp
+              << ", tolerance " << maxRelativeErrorTolerance << "\n";
+
+    if (maxRelativeError < maxRelativeErrorTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
 
 
   //gracefully end MPI
@@ -273,4 +318,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

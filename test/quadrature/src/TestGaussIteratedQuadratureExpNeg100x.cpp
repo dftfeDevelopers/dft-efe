@@ -1,3 +1,10 @@
+// What is tested: gauss iterated quadrature of exp(-100|x|) over
+// [-2.5,2.5]^3 in parallel, with an adaptive rule as a second opinion.
+
+// Passes if: both the gauss iterated integral and the adaptive one match
+// the exact value 0.5 to a relative 1e-6. The two are checked separately so
+// that agreement between them cannot hide an error common to both.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -169,6 +176,7 @@ main()
   // exp(-100|x|) over [-2.5,2.5]^3, so the exact value is
   // 2(1-e^-250)/100 times the 5 by 5 cross section
   const double exactIntegral = 0.5;
+  const double relativeErrorTolerance = 1e-6;
   double relativeError = std::abs(mpiReducedIntegral - exactIntegral) /
                          std::abs(exactIntegral);
   double relativeErrorReference =
@@ -180,22 +188,18 @@ main()
             << ", relative errors are " << relativeError << " and "
             << relativeErrorReference << "\n" << std::flush;
 
-  // empirical: the adaptive reference reaches about 2e-7 on the sharply
-  // peaked integrand, so the constructor tolerance is a per cell refinement
-  // criterion rather than a bound on the global error
-  std::ostringstream relativeErrorMsg;
-  relativeErrorMsg << std::setprecision(16)
-    << "The Gauss iterated quadrature does not match the analytic integral. "
-    << "Relative error is " << relativeError;
-  dftefe::utils::throwException(relativeError < 1e-6,
-                                relativeErrorMsg.str());
+  // run test
+  bool testPass = false;
+  {
+    if (relativeError < relativeErrorTolerance &&
+        relativeErrorReference < relativeErrorTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
 
-  std::ostringstream relativeErrorReferenceMsg;
-  relativeErrorReferenceMsg << std::setprecision(16)
-    << "The adaptive quadrature does not match the analytic integral. "
-    << "Relative error is " << relativeErrorReference;
-  dftefe::utils::throwException(relativeErrorReference < 1e-6,
-                                relativeErrorReferenceMsg.str());
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
 
   if(rank == 0)
   {
@@ -221,4 +225,6 @@ main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

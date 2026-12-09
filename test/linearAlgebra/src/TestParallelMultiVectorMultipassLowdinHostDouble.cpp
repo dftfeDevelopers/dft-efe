@@ -28,6 +28,14 @@
 * Get the orthogonalized X0.
 * Do (I-X0*X0^T)X < tolerance
 */
+// What is tested: multipass Lowdin orthogonalization of a distributed
+// multivector, real double, through the projector identity X0 X0^H X = X.
+
+// Passes if: every entry of the round trip matches the original to 1e-12.
+// X0 spans the same subspace as X, so projecting X onto it must return X
+// exactly; the bound covers only the arithmetic, not an approximation.
+// The verdict is reduced across ranks so one rank's mismatch fails all.
+
 
 #include <linearAlgebra/BlasLapack.h>
 #include <vector>
@@ -63,6 +71,8 @@ global_size_type getAGhostIndex(const global_size_type numGlobalIndices,
 int main()
 {
 #ifdef DFTEFE_WITH_MPI
+
+  bool allChecksPass = true;
 
   const utils::MemorySpace Host = utils::MemorySpace::HOST;
 
@@ -294,11 +304,41 @@ int main()
           std::string msg = "At index " + std::to_string(i) +
                             " mismatch of entries";
           std::cout << msg << "\n";
-          throw std::runtime_error(msg);
+          allChecksPass = false;
       }
     }
    }
 
+
+  // run test
+  bool testPass = false;
+  {
+    // a rank that fails locally must fail the whole test, so the flag is
+    // reduced over every rank before it is used
+    int localPass  = allChecksPass ? 1 : 0;
+    int globalPass = 0;
+    utils::mpi::MPIAllreduce<utils::MemorySpace::HOST>(
+      &localPass,
+      &globalPass,
+      1,
+      utils::mpi::MPIInt,
+      utils::mpi::MPIMin,
+      utils::mpi::MPICommWorld);
+
+    std::cout << "local checks pass " << allChecksPass
+              << ", all ranks pass " << globalPass << "\n";
+
+    if (globalPass == 1)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
   utils::mpi::MPIFinalize();
+  return testPass ? 0 : 1;
+#else
+  return 0;
 #endif 
 }

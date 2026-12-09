@@ -1,3 +1,14 @@
+// What is tested: the classical FE laplace operator apply, through
+// identities that need no reference data: a constant field is in its null
+// space, and the gradient energy of a field whose gradient is known
+// analytically is the corresponding integral.
+
+// Passes if: on every rank, the apply of a field of all ones is zero at
+// every unconstrained dof to 1e-10, and u^T L u matches its analytic value
+// to a relative 1e-10 for u = x, y, z, x+y+z and x^2. The null space check
+// alone is satisfied by the zero operator and is blind to any single
+// gradient direction, so the energies carry the test.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -36,6 +47,9 @@
 #include <deal.II/numerics/data_out.h>
 
 #include <iostream>
+#include <iomanip>
+#include <sstream>
+#include <utils/Exceptions.h>
 
 int main()
 {
@@ -263,21 +277,155 @@ int main()
       std::cout << "b-norm after apply: " << b->l2Norms()[i] << " x-norm after apply: " <<
       x->l2Norms()[i] << "\n";
 
+
+
+
 dftefe::utils::mpi::MPIBarrier(comm);
 
-    for (unsigned int iProc = 0; iProc < numProcs; iProc++)
-      {
-      if (iProc == rank)
-        {
-          for (unsigned int i = 0 ; i < b->localSize() ; i++)
-          {
-            basisManagerHom->getBasisCenters(i,nodeLoc);
-            std::cout<<"id= "<<basisManagerHom->localToGlobalIndex(i)<<" x= "<<nodeLoc[0]<<" y= "<<nodeLoc[1]<<" z= "<<nodeLoc[2] << " Val= " << *(b->data()+i) << " is_C= " << (bool)basisManagerHom->getConstraints().isConstrained(basisManagerHom->localToGlobalIndex(i))<< " rank= " << rank << " is_ghost = " << (bool)basisManagerHom->isGhostEntry(basisManagerHom->localToGlobalIndex(i)).first << std::endl;
-          }
-        }
-        std::cout << std::flush;
-        dftefe::utils::mpi::MPIBarrier(comm);
-      }
+  // run test
+  bool testPass = false;
+
+  // A constant field has zero gradient and the lagrange basis sums to one,
+  // so the stiffness operator annihilates the vector of all ones. That pins
+  // the assembly but not its scale, so a linear field pins the scale too.
+  const double nullSpaceTolerance      = 1e-10;
+  const double energyRelativeTolerance = 1e-10;
+  const double domainVolume            = xmax * ymax * zmax;
+
+  std::shared_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
+   xOnes = std::make_shared<
+    dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>(
+      mpiPatternP2PHanging, linAlgOpContext, numComponents, (double)1.0);
+
+  std::shared_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
+   bOnes = std::make_shared<
+    dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>(
+      mpiPatternP2PHomwHan, linAlgOpContext, numComponents, double());
+
+  xOnes->updateGhostValues();
+  AxContext->apply(*xOnes, *bOnes);
+
+  bool   constantInNullSpace  = true;
+  double maxNullSpaceResidual = 0.0;
+  for (dftefe::size_type i = 0; i < bOnes->locallyOwnedSize(); i++)
+  {
+    const dftefe::global_size_type globalId =
+      basisManagerHom->localToGlobalIndex(i);
+    if (basisManagerHom->getConstraints().isConstrained(globalId))
+      continue;
+    for (unsigned int j = 0; j < numComponents; j++)
+    {
+      const double entry =
+        std::abs(*(bOnes->data() + i * numComponents + j));
+      if (entry > maxNullSpaceResidual)
+        maxNullSpaceResidual = entry;
+      if (entry > nullSpaceTolerance)
+        constantInNullSpace = false;
+    }
+  }
+
+  // u = x has |grad u|^2 of one everywhere, so u^T L u is the domain volume.
+  // This needs the unconstrained operator, since homogeneous dirichlet rows
+  // on the range side would not carry the boundary part of the energy.
+  std::shared_ptr<dftefe::linearAlgebra::OperatorContext<double, double, dftefe::utils::MemorySpace::HOST>>
+  AxContextUnconstrained =
+  std::make_shared<dftefe::electrostatics::LaplaceOperatorContextFE<double, double, dftefe::utils::MemorySpace::HOST, dim>>(
+      *basisManager,
+      *basisManager,
+      feBasisData,
+      linAlgOpContext,
+      50,
+      1);
+
+  std::shared_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
+   xLinear = std::make_shared<
+    dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>(
+      mpiPatternP2PHanging, linAlgOpContext, numComponents, double());
+
+  std::shared_ptr<dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>
+   bLinear = std::make_shared<
+    dftefe::linearAlgebra::MultiVector<double, dftefe::utils::MemorySpace::HOST>>(
+      mpiPatternP2PHanging, linAlgOpContext, numComponents, double());
+
+  // x, y and z separately pin each gradient direction, which a constant
+  // cannot see at all. x+y+z pins the cross terms, which must vanish, and
+  // x^2 pins a varying gradient, where a wrong jacobian would show.
+  const unsigned int  numEnergyFields = 5;
+  std::vector<double> expectedEnergy(numEnergyFields, 0.0);
+  expectedEnergy[0] = domainVolume;
+  expectedEnergy[1] = domainVolume;
+  expectedEnergy[2] = domainVolume;
+  expectedEnergy[3] = 3.0 * domainVolume;
+  expectedEnergy[4] = 4.0 * (xmax * xmax * xmax / 3.0) * ymax * zmax;
+
+  bool   energyMatchesAnalytic = true;
+  double maxEnergyError        = 0.0;
+
+  for (unsigned int iField = 0; iField < numEnergyFields; iField++)
+  {
+    for (dftefe::size_type i = 0; i < xLinear->locallyOwnedSize(); i++)
+    {
+      basisManager->getBasisCenters(i, nodeLoc);
+      double fieldValue = 0.0;
+      if (iField == 0)
+        fieldValue = nodeLoc[0];
+      else if (iField == 1)
+        fieldValue = nodeLoc[1];
+      else if (iField == 2)
+        fieldValue = nodeLoc[2];
+      else if (iField == 3)
+        fieldValue = nodeLoc[0] + nodeLoc[1] + nodeLoc[2];
+      else
+        fieldValue = nodeLoc[0] * nodeLoc[0];
+
+      for (unsigned int j = 0; j < numComponents; j++)
+        *(xLinear->data() + i * numComponents + j) = fieldValue;
+    }
+
+    xLinear->updateGhostValues();
+    bLinear->setValue(0.0);
+    AxContextUnconstrained->apply(*xLinear, *bLinear);
+
+    std::vector<double> gradientEnergy(numComponents, 0.0);
+    dftefe::linearAlgebra::dot(*xLinear, *bLinear, gradientEnergy);
+
+    for (unsigned int j = 0; j < numComponents; j++)
+    {
+      const double relativeError =
+        std::abs(gradientEnergy[j] - expectedEnergy[iField]) /
+        expectedEnergy[iField];
+      if (relativeError > maxEnergyError)
+        maxEnergyError = relativeError;
+      if (relativeError > energyRelativeTolerance)
+        energyMatchesAnalytic = false;
+    }
+
+    if (rank == 0)
+      std::cout << std::setprecision(16) << "field " << iField
+                << " gradient energy " << gradientEnergy[0] << ", expected "
+                << expectedEnergy[iField] << "\n" << std::flush;
+  }
+
+  if (rank == 0)
+    std::cout << std::setprecision(16)
+              << "largest laplace of a constant " << maxNullSpaceResidual
+              << ", tolerance " << nullSpaceTolerance
+              << "; largest relative gradient energy error " << maxEnergyError
+              << ", tolerance " << energyRelativeTolerance << "\n"
+              << std::flush;
+
+  int localPass  = (constantInNullSpace && energyMatchesAnalytic) ? 1 : 0;
+  int globalPass = 0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localPass,
+    &globalPass,
+    1,
+    dftefe::utils::mpi::MPIInt,
+    dftefe::utils::mpi::MPIMin,
+    comm);
+
+  if (globalPass == 1)
+    testPass = true;
 
   //gracefully end MPI
 
@@ -287,4 +435,6 @@ dftefe::utils::mpi::MPIBarrier(comm);
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

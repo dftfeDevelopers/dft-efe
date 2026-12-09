@@ -32,6 +32,10 @@
 #include <basis/CFEOverlapInverseOpContextGLL.h>
 
 using namespace dftefe;
+// What is tested: copyFrom on a dealii AffineConstraints backed constraints
+// object, done twice, against the original it was copied from.
+// Passes if: the copy carries the same constrained set as the original, and a
+// second copy consumes no more memory than the first.
 int main()
 {
   std::cout<<" Entering test Affine Const Mem \n";
@@ -171,6 +175,11 @@ int main()
     dftefe::utils::mpi::MPIBarrier(comm);
   }
 
+  bool      copyPreservesConstraints      = true;
+  size_type numGhostConstraintsNotCopied = 0;
+  double    memoryAfterFirstCopy          = 0.0;
+  double    memoryAfterSecondCopy         = 0.0;
+
 for (int i = 0 ; i < 2 ; i ++)
 {
 
@@ -197,6 +206,32 @@ for (int i = 0 ; i < 2 ; i ++)
     dynamic_cast<const basis::CFEConstraintsLocalDealii<double, dftefe::utils::MemorySpace::HOST, dim>&>(
       *constraintsLocal1);
 
+  // copyFrom walks only the locally owned range, so that is what it has to
+  // reproduce. Ghost lines it never copies, so those are reported, not asserted.
+  for (auto iDof : basisDofHandler->getDoFHandler()->locally_owned_dofs())
+  {
+    if (constraintsLocal.isConstrained(iDof) !=
+        constraintsLocal1->isConstrained(iDof))
+      copyPreservesConstraints = false;
+  }
+
+  for (auto iDof : locally_relevant_dofs)
+  {
+    if (!basisDofHandler->getDoFHandler()->locally_owned_dofs().is_element(
+          iDof) &&
+        constraintsLocal.isConstrained(iDof) !=
+          constraintsLocal1->isConstrained(iDof))
+      numGhostConstraintsNotCopied++;
+  }
+
+  // a second copy must not consume more than the first
+  if (i == 0)
+    memoryAfterFirstCopy =
+      constraintsLocal2.getAffineConstraints().memory_consumption();
+  else
+    memoryAfterSecondCopy =
+      constraintsLocal2.getAffineConstraints().memory_consumption();
+
   if(myProcRank == 0)
   {
     std::cout << "memory_consumption of new dealii affine constraints after copying from original constraint matrix"<<"\n"<<std::flush;
@@ -212,6 +247,32 @@ for (int i = 0 ; i < 2 ; i ++)
   }
 }
 
+  // run test
+  bool testPass = false;
+
+  std::cout << "rank " << myProcRank << ": owned constrained set preserved "
+            << copyPreservesConstraints << ", ghost lines not copied "
+            << numGhostConstraintsNotCopied << ", memory first copy "
+            << memoryAfterFirstCopy << " second copy "
+            << memoryAfterSecondCopy << "\n"
+            << std::flush;
+
+  int localPass = (copyPreservesConstraints &&
+                   memoryAfterSecondCopy <= memoryAfterFirstCopy) ?
+                    1 :
+                    0;
+  int globalPass = 0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localPass,
+    &globalPass,
+    1,
+    dftefe::utils::mpi::MPIInt,
+    dftefe::utils::mpi::MPIMin,
+    comm);
+
+  if (globalPass == 1)
+    testPass = true;
+
   //gracefully end MPI
 
   int mpiFinalFlag = 0;
@@ -220,4 +281,6 @@ for (int i = 0 ; i < 2 ; i ++)
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

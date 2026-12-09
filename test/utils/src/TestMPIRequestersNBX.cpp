@@ -22,6 +22,16 @@
 /*
  * @author Bikash Kanungo
  */
+// What is tested: MPIRequestersNBX, which discovers at runtime which ranks
+// are sending to this one. Rank 0 writes a random 0/1 interaction matrix,
+// every rank reads it, and row i of that matrix is rank i's target list.
+
+// Passes if: the requesting ranks NBX reports match the ones column i of
+// the matrix implies, both in count and, after sorting, element by element.
+// The matrix is the independent answer here: it is written before NBX runs
+// and never consulted by it. All integer, so no tolerance. The verdict is
+// reduced across ranks, since NBX is only correct if every rank agrees.
+
 
 #include <utils/TypeConfig.h>
 #include <utils/Exceptions.h>
@@ -84,6 +94,8 @@ void readMatrix(std::vector<std::vector<int> > & mat,
 int main()
 {
 #ifdef DFTEFE_WITH_MPI
+
+  bool allChecksPass = true;
   
   // initialize the MPI environment
   dftefe::utils::mpi::MPIInit(NULL, NULL);
@@ -143,7 +155,7 @@ int main()
     errMsg = "The number of cols (i.e.," + std::to_string(numCols) + ") in the "
       + std::to_string(i) + " row of matrix A does not match the number " 
       " of processors (i.e., " + std::to_string(numProcs) +")";
-    dftefe::utils::throwException(numRows==numProcs, errMsg);
+    dftefe::utils::throwException(numCols==numProcs, errMsg);
   }
 
   // 
@@ -177,7 +189,11 @@ int main()
     std::to_string(numRequestingIDs) + ") and the number of requesting IDs" 
     " returned by MPIRequestersNBX (i.e.," + 
     std::to_string(numRequestingIDsNBX) + ") for rank " + std::to_string(rank); 
-  dftefe::utils::throwException(numRequestingIDs==numRequestingIDsNBX, errMsg);
+  if (!(numRequestingIDs==numRequestingIDsNBX))
+  {
+    std::cout << errMsg << "\n";
+    allChecksPass = false;
+  }
 
   //
   // to compare requestingIDs and requestingIDsFromNBX sort them 
@@ -198,9 +214,43 @@ int main()
   bool match = (requestingIDs==requestingIDsFromNBX);
   errMsg = "Mismatch of requesting IDs in rank " + std::to_string(rank) + 
     ". \n Expected Requesting IDs: " + s1 + "\n NBX Requesting IDs: " +  s2;
-  dftefe::utils::throwException(match, errMsg);
+  if (!(match))
+  {
+    std::cout << errMsg << "\n";
+    allChecksPass = false;
+  }
 
   // Finalize the MPI environment 
+
+  // run test
+  bool testPass = false;
+  {
+    // a rank that fails locally must fail the whole test, so the flag is
+    // reduced over every rank before it is used
+    int localPass  = allChecksPass ? 1 : 0;
+    int globalPass = 0;
+    dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+      &localPass,
+      &globalPass,
+      1,
+      dftefe::utils::mpi::MPIInt,
+      dftefe::utils::mpi::MPIMin,
+      dftefe::utils::mpi::MPICommWorld);
+
+    std::cout << "local checks pass " << allChecksPass
+              << ", all ranks pass " << globalPass << "\n";
+
+    if (globalPass == 1)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
   dftefe::utils::mpi::MPIFinalize();
+  return testPass ? 0 : 1;
+#else
+  return 0;
 #endif
 }

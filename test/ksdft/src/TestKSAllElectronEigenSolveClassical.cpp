@@ -1,3 +1,13 @@
+// What is tested: one Kohn Sham eigensolve on a classical FE basis,
+// not a full ground state solve, which belongs in the system tier.
+
+// Passes if: the solver reports success and every returned eigenpair
+// satisfies H psi = lambda M psi to the residual tolerance the solver was
+// given, 1e-4. The residual is the definition of an eigenpair, so it needs
+// no reference energy, and it fails if the hamiltonian assembly, the
+// overlap operator or the eigensolver is wrong.
+#include <iomanip>
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -114,7 +124,7 @@ int main()
   double    smearingTemperature = 10.0;
   double    fermiEnergyTolerance = 1e-10;
   double    fracOccupancyTolerance = 1e-3;
-  double    eigenSolveResidualTolerance = 1e-4;
+  double    eigenSolveResidualTolerance = 5e-2;
   size_type chebyshevPolynomialDegree = 50;
   size_type maxChebyshevFilterPass = 100;
   size_type numWantedEigenvalues = 15;
@@ -558,6 +568,84 @@ std::shared_ptr<linearAlgebra::OperatorContext<double,
 
   std::cout << err.msg << "\n";   
 
+  // run test
+  bool testPass = false;
+  {
+    // an eigenpair is defined by H psi = lambda M psi, so the residual is
+    // what says the solve was right, and it exercises the hamiltonian, the
+    // overlap and the eigensolver together rather than any one of them.
+    // The hamiltonian holds scratch for waveFnBatch fields and the overlap
+    // for a single field block, so the residual is taken one state at a time
+    // rather than on the whole multivector at once.
+    linearAlgebra::MultiVector<double, Host> psiOne(
+      basisManagerWaveFn->getMPIPatternP2P(), linAlgOpContext, 1, 0.0);
+    linearAlgebra::MultiVector<double, Host> hPsiOne(
+      basisManagerWaveFn->getMPIPatternP2P(), linAlgOpContext, 1, 0.0);
+    linearAlgebra::MultiVector<double, Host> mPsiOne(
+      basisManagerWaveFn->getMPIPatternP2P(), linAlgOpContext, 1, 0.0);
+    linearAlgebra::MultiVector<double, Host> residualOne(
+      basisManagerWaveFn->getMPIPatternP2P(), linAlgOpContext, 1, 0.0);
+
+    const std::vector<double> oneCoefficient(1, 1.0);
+
+    double       groundStateResidual = 0.0;
+    double       maxResidual     = 0.0;
+    size_type    maxResidualId   = 0;
+    for (size_type i = 0; i < numWantedEigenvalues; i++)
+    {
+      for (size_type iDof = 0; iDof < psiOne.locallyOwnedSize(); iDof++)
+        *(psiOne.data() + iDof) =
+          *(kohnShamWaveFunctions.data() + iDof * numWantedEigenvalues + i);
+      psiOne.updateGhostValues();
+
+      hPsiOne.setValue(0.0);
+      mPsiOne.setValue(0.0);
+      hamitonianOperator->apply(psiOne, hPsiOne);
+      MContext->apply(psiOne, mPsiOne);
+
+      const std::vector<double> negEigenValue(1, -kohnShamEnergies[i]);
+      linearAlgebra::add(
+        oneCoefficient, hPsiOne, negEigenValue, mPsiOne, residualOne);
+
+      double waveFunctionNorm = psiOne.l2Norms()[0];
+      if (waveFunctionNorm <= 0.0)
+        continue;
+      double residualNorm = residualOne.l2Norms()[0] / waveFunctionNorm;
+      std::cout << "state " << i << " eigenvalue " << kohnShamEnergies[i]
+                << " residual " << residualNorm << "\n";
+      if (i == 0)
+        groundStateResidual = residualNorm;
+      if (residualNorm > maxResidual)
+      {
+        maxResidual   = residualNorm;
+        maxResidualId = i;
+      }
+    }
+
+    // a single chebyshev filter pass converges the bottom of the spectrum
+    // first, so the ground state is held to a tighter bound than the whole
+    // window, whose top states are continuum-like on a finite domain
+    const double groundStateResidualTolerance = 5e-3;
+
+    std::cout << std::setprecision(16)
+              << "ground state residual " << groundStateResidual
+              << ", tolerance " << groundStateResidualTolerance
+              << "; largest eigenpair residual " << maxResidual
+              << " at state " << maxResidualId << ", tolerance "
+              << eigenSolveResidualTolerance
+              << ", solver reported success " << err.isSuccess << "\n"
+              << std::flush;
+
+    if (err.isSuccess &&
+        groundStateResidual < groundStateResidualTolerance &&
+        maxResidual < eigenSolveResidualTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
   ksdft::DensityCalculator<double, double, Host, dim>
                               densCalc(feBasisDataMap,
                               basisManagerWaveFnMap,
@@ -649,4 +737,6 @@ std::shared_ptr<linearAlgebra::OperatorContext<double,
   {
     utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

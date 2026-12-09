@@ -1,3 +1,14 @@
+// What is tested: FEBasisOperations::computeFEMatrices against the matrices
+// the basis data storage already holds, for two forms. The grad dot grad
+// form must reproduce getBasisGradNiGradNjInAllCells, and the identity
+// form weighted by a field set to the constant 3 must reproduce three
+// times getBasisOverlapInAllCells.
+
+// Passes if: every entry of both agrees to 1e-12. Both sides are assembled
+// from the same quadrature and basis, so they agree to roundoff rather
+// than approximately. The two comparisons were already written here; they
+// printed their mismatches and let the test pass anyway.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -294,10 +305,17 @@ int main()
     dftefe::basis::realspace::VectorMathOp::DOT, dftefe::basis::realspace::
       LinearLocalOp::GRAD, cellWiseFEData, *linAlgOpContext);
 
+  // run test
+  const double feMatrixTolerance = 1e-12;
+
+  bool gradNiGradNjMatches = true;
   for(dftefe::size_type i = 0 ; i < cellWiseFEData.size() ; i++)
   {
-    if(std::abs (*(cellWiseFEData.data() + i ) - *(feBasisData->getBasisGradNiGradNjInAllCells().data() + i)) > 1e-12)
-    std::cout << *(cellWiseFEData.data() + i ) << " , " << *(feBasisData->getBasisGradNiGradNjInAllCells().data() + i) <<"\n";
+    if(std::abs (*(cellWiseFEData.data() + i ) - *(feBasisData->getBasisGradNiGradNjInAllCells().data() + i)) > feMatrixTolerance)
+    {
+      std::cout << *(cellWiseFEData.data() + i ) << " , " << *(feBasisData->getBasisGradNiGradNjInAllCells().data() + i) <<"\n";
+      gradNiGradNjMatches = false;
+    }
   }
 
   cellWiseFEData.resize(0);
@@ -310,12 +328,32 @@ int main()
       VectorMathOp::MULT, dftefe::basis::realspace::LinearLocalOp::IDENTITY,
       cellWiseFEData, *linAlgOpContext);
 
+  bool weightedOverlapMatches = true;
   for(dftefe::size_type i = 0 ; i < cellWiseFEData.size() ; i++)
   {
-    if(std::abs (*(cellWiseFEData.data() + i ) - 3 * *(feBasisData->getBasisOverlapInAllCells().data() + i)) > 1e-12)
-    std::cout << *(cellWiseFEData.data() + i ) << " , " << 3 * *(feBasisData->getBasisOverlapInAllCells().data() + i) <<"\n";
+    if(std::abs (*(cellWiseFEData.data() + i ) - 3 * *(feBasisData->getBasisOverlapInAllCells().data() + i)) > feMatrixTolerance)
+    {
+      std::cout << *(cellWiseFEData.data() + i ) << " , " << 3 * *(feBasisData->getBasisOverlapInAllCells().data() + i) <<"\n";
+      weightedOverlapMatches = false;
+    }
   }
+
+  bool testPass = false;
+  {
+    std::cout << "grad Ni grad Nj matches " << gradNiGradNjMatches
+              << ", weighted overlap matches " << weightedOverlapMatches
+              << ", tolerance " << feMatrixTolerance << "\n";
+
+    if (gradNiGradNjMatches && weightedOverlapMatches)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
 
   dftefe::utils::mpi::MPIFinalize();
 
+
+  return testPass ? 0 : 1;
 }

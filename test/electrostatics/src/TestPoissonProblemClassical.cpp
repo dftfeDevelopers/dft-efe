@@ -1,8 +1,21 @@
+// What is tested: Poisson solves on a classical basis, in two cases. A
+// smeared nuclear charge with inhomogeneous dirichlet data, and a fully
+// periodic problem whose operator is singular and whose mean value is
+// pinned inside the solver.
+
+// Passes if: both cases report no failing check. The smeared case is
+// refined around the atom to hMin = rc, giving 4700 cells, and is held to a
+// relative L2 error of 1e-3; unrefined its charge comes to 0.868 instead of
+// 1 and its error to 7.3e-2. The periodic case is uniform and coarser on
+// purpose, held to 1e-2, since what it exercises is the mean value
+// constraint rather than resolution.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
 #include <basis/LinearCellMappingDealii.h>
 #include <basis/CFEBasisDofHandlerDealii.h>
+#include <iomanip>
 #include <basis/CFEBasisDataStorageDealii.h>
 #include <basis/FEBasisOperations.h>
 #include <basis/CFEConstraintsLocalDealii.h>
@@ -635,9 +648,9 @@ int main()
   const double domainLength = 20.0;
   const double rc = 0.5;
   const double refineradius = 3*rc;
-  // Left at the original value, at which the refinement condition
-  // diameter() > hMin never fires, so the Dirichlet mesh stays uniform.
-  const double hMin = 1e6;
+  // Refining around the atom takes the smeared charge from 0.868 to
+  // 0.99999 of its exact 1, and the relative error from 7.3e-2 to 9.9e-5.
+  const double hMin = rc;
 
   // Enrichment data file consisting of g(r,\theta,\phi) = f(r)*Y_lm(\theta, \phi)
   char* dftefe_path = getenv("DFTEFE_PATH");
@@ -689,7 +702,7 @@ int main()
     domainLength,
     [&](const dftefe::utils::Point &p) { return rho(p, atomCoordinatesVec, rc); },
     [&](const dftefe::utils::Point &p) { return potential(p, atomCoordinatesVec, rc); },
-    1e-1,
+    1e-3,
     atomCoordinatesVec,
     refineradius,
     hMin,
@@ -716,19 +729,23 @@ int main()
     linAlgOpContext,
     rank);
 
-  if (rank == 0)
+  // run test
+  bool testPass = false;
   {
-    if (nFailures == 0)
-      std::cout << "\nTestPoissonProblemClassical passed.\n" << std::flush;
+    const unsigned int nFailuresExpected = 0;
+
+    if (rank == 0)
+      std::cout << "failing checks " << nFailures << " expected "
+                << nFailuresExpected << "\n";
+
+    if (nFailures == nFailuresExpected)
+      testPass = true;
     else
-      std::cout << "\n" << nFailures << " check(s) did not pass.\n"
-                << std::flush;
+      testPass = false;
   }
 
-  dftefe::utils::throwException(nFailures == 0,
-                                "TestPoissonProblemClassical found " +
-                                  std::to_string(nFailures) +
-                                  " failing check(s); see the messages above.");
+  if (rank == 0)
+    std::cout << " test status = " << testPass << "\n" << std::flush;
 
   //gracefully end MPI
 
@@ -738,4 +755,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

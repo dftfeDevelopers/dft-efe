@@ -39,6 +39,12 @@
 // operand - V_H
 // memoryspace - HOST
 
+// What is tested: the two body electrostatic interaction energy of two smeared
+// nuclear charges, against the analytic Coulomb energy 1/d, with the self
+// energy removed both analytically and numerically.
+// Passes if: the smeared charge integrates to its normalization, and both self
+// energy subtractions reproduce 1/d to interactionEnergyRelativeTolerance.
+
 double rho(const dftefe::utils::Point &point, const std::vector<dftefe::utils::Point> &origin, double rc)
 {
   double ret = 0;
@@ -153,7 +159,7 @@ int main()
   double zmax = 20.0;
   double rc = 0.5;
   unsigned int numComponents = 1;
-  double hMin = 1e6;
+  double hMin = 0.8;
   dftefe::size_type maxIter = 2e7;
   double absoluteTol = 1e-10;
   double relativeTol = 1e-12;
@@ -494,6 +500,49 @@ int main()
 
   dftefe::utils::mpi::MPIBarrier(comm);
 
+  // run test
+  bool testPass = false;
+
+  const double smearedChargePerAtom = 1.0;
+  const double chargeTolerance      = 1e-4;
+  const double interactionEnergyRelativeTolerance = 1e-3;
+
+  bool chargeIntegratesToNormalization = true;
+  for (unsigned int i = 0; i < nAtoms; i++)
+  {
+    if (std::abs(mpiReducedChargeDensity[i] - smearedChargePerAtom) >
+        chargeTolerance)
+      chargeIntegratesToNormalization = false;
+  }
+  if (std::abs(mpiReducedChargeDensity[nAtoms] -
+               nAtoms * smearedChargePerAtom) > chargeTolerance)
+    chargeIntegratesToNormalization = false;
+
+  const double analyticalRelativeError =
+    ((mpiReducedEnergy[nAtoms] + analyticalSelfEnergy) - 1.0 / dist) * dist;
+  const double numericalRelativeError =
+    ((mpiReducedEnergy[nAtoms] - numericalSelfEnergy) - 1.0 / dist) * dist;
+
+  if (rank == 0)
+  {
+    for (unsigned int i = 0; i < nAtoms; i++)
+      std::cout << "smeared charge of atom " << i << ": "
+                << mpiReducedChargeDensity[i] << ", expected "
+                << smearedChargePerAtom << "\n";
+    std::cout << "total smeared charge: " << mpiReducedChargeDensity[nAtoms]
+              << ", expected " << nAtoms * smearedChargePerAtom
+              << ", tolerance " << chargeTolerance << "\n";
+    std::cout << "relative error of the interaction energy, analytical self "
+                 "energy: " << analyticalRelativeError << "\n";
+    std::cout << "relative error of the interaction energy, numerical self "
+                 "energy: " << numericalRelativeError << "\n";
+  }
+
+  if (chargeIntegratesToNormalization &&
+      std::abs(analyticalRelativeError) < interactionEnergyRelativeTolerance &&
+      std::abs(numericalRelativeError) < interactionEnergyRelativeTolerance)
+    testPass = true;
+
 /*
   dftefe::quadrature::QuadratureValuesContainer<double, dftefe::utils::MemorySpace::HOST> potentialQuadGradients(quadRuleContainer, numComponents*dim);
 
@@ -545,4 +594,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

@@ -30,7 +30,12 @@
 #include <deal.II/dofs/dof_tools.h>
 
 #include <iostream>
+#include <cmath>
 
+// What is tested: the enriched FE dof handler and basis data storage built on
+// an enrichment classical interface, over a uniform parallelepiped.
+// Passes if: the locally owned classical and enriched ranges account for every
+// global dof exactly once, and the quadrature integrates the domain volume.
 int main()
 {
 
@@ -205,6 +210,50 @@ int main()
   // evaluate basis data
   feBasisData->evaluateBasisData(quadAttr, basisAttrMap);
 
+  // run test
+  bool testPass = false;
+
+  const double domainVolume      = xmax * ymax * zmax;
+  const double volumeTolerance   = 1e-8;
+
+  // the locally owned ranges of the classical and the enriched blocks must
+  // together account for every global dof exactly once
+  dftefe::global_size_type localOwnedDofs = 0;
+  for (auto i : basisDofHandler->getLocallyOwnedRanges())
+    localOwnedDofs += (i.second - i.first);
+
+  dftefe::global_size_type globalOwnedDofs = 0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localOwnedDofs,
+    &globalOwnedDofs,
+    1,
+    dftefe::utils::mpi::MPIUnsignedLong,
+    dftefe::utils::mpi::MPISum,
+    comm);
+
+  double localQuadratureVolume = 0.0;
+  for (auto i : feBasisData->getQuadratureRuleContainer()->getJxW())
+    localQuadratureVolume += i;
+
+  double globalQuadratureVolume = 0.0;
+  dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
+    &localQuadratureVolume,
+    &globalQuadratureVolume,
+    1,
+    dftefe::utils::mpi::MPIDouble,
+    dftefe::utils::mpi::MPISum,
+    comm);
+
+  std::cout << "global owned dofs: " << globalOwnedDofs << " of "
+            << basisDofHandler->nGlobalNodes() << "\n";
+  std::cout << "quadrature volume: " << globalQuadratureVolume << " of "
+            << domainVolume << "\n";
+
+  if (globalOwnedDofs == basisDofHandler->nGlobalNodes() &&
+      std::abs(globalQuadratureVolume - domainVolume) <
+        volumeTolerance * domainVolume)
+    testPass = true;
+
   std::shared_ptr<const dftefe::utils::ScalarSpatialFunctionReal>
     zeroFunction = std::make_shared<
       dftefe::utils::ScalarZeroFunctionReal>();
@@ -232,4 +281,5 @@ int main()
 
   dftefe::utils::mpi::MPIFinalize();
 
+  return testPass ? 0 : 1;
 }

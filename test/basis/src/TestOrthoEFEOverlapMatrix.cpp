@@ -1,3 +1,11 @@
+// What is tested: the orthogonalised EFE overlap matrix inverse, by the
+// round trip M^-1 M X and comparing against X.
+
+// Passes if: the largest relative error over the components is within
+// 1e-10. M and M^-1 are built from the same data storages and the GLL
+// inverse context is used without a CG solve, so the round trip is exact up
+// to roundoff rather than limited by a solver tolerance.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
 #include <basis/CellMappingBase.h>
@@ -468,7 +476,7 @@ int main()
 
   // M applied to its own inverse is the identity, so the round trip has to
   // return X on every component
-  double maxRelativeError = 0.0;
+  double maxRelativeError     = 0.0;
   int    maxRelativeErrorComp = 0;
   for (int comp = 0 ; comp < numComponents ; comp++)
   {
@@ -478,17 +486,28 @@ int main()
               << relativeError << "\n";
     if (relativeError > maxRelativeError)
     {
-      maxRelativeError = relativeError;
+      maxRelativeError     = relativeError;
       maxRelativeErrorComp = comp;
     }
   }
 
-  std::cout << "Largest relative error is " << maxRelativeError
-            << " at component " << maxRelativeErrorComp << "\n" << std::flush;
+  // run test
+  bool testPass = false;
+  {
+    const double maxRelativeErrorTolerance = 1e-10;
 
-  dftefe::utils::throwException(maxRelativeError < 1e-10,
-    "M applied to its inverse is not the identity. Largest relative error is "
-    + std::to_string(maxRelativeError));
+    std::cout << std::setprecision(16)
+              << "largest relative error " << maxRelativeError
+              << " at component " << maxRelativeErrorComp << ", tolerance "
+              << maxRelativeErrorTolerance << "\n";
+
+    if (maxRelativeError < maxRelativeErrorTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
 
     // // Form the Overlap Matrix
     // dftefe::global_size_type totalDofs = basisDofHandler->nGlobalNodes();
@@ -553,4 +572,6 @@ int main()
   {
     dftefe::utils::mpi::MPIFinalize();
   }
+
+  return testPass ? 0 : 1;
 }

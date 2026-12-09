@@ -1,3 +1,11 @@
+// What is tested: adaptive quadrature of exp(-10|x|) over the unit cube.
+
+// Passes if: the computed integral matches the exact value
+// (1-e^-10)/10 = 0.09999546000702375 to a relative 1e-6. The rule reaches
+// about 2e-7 in practice; the constructor tolerance is a per cell
+// refinement criterion, not a bound on the global error, so the bound here
+// is set from what the rule delivers.
+
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiSerial.h>
 #include <basis/CellMappingBase.h>
@@ -89,21 +97,24 @@ main()
   
   // exp(-10|x|) over the unit cube, so the exact value is (1-e^-10)/10
   const double exactIntegral = 0.09999546000702375;
+  const double relativeErrorTolerance = 1e-6;
   double relativeError =
     std::abs(integral - exactIntegral) / std::abs(exactIntegral);
   std::cout << std::setprecision(16) << "Integral is " << integral
             << ", exact is " << exactIntegral << ", relative error is "
             << relativeError << "\n" << std::flush;
 
-  // empirical: the adaptive rule reaches about 2e-7 on the sharply peaked
-  // integrand, so the constructor tolerance is a per cell refinement
-  // criterion rather than a bound on the global error
-  std::ostringstream relativeErrorMsg;
-  relativeErrorMsg << std::setprecision(16)
-    << "The adaptive quadrature does not match the analytic integral. "
-    << "Relative error is " << relativeError;
-  dftefe::utils::throwException(relativeError < 1e-6,
-                                relativeErrorMsg.str());
+  // run test
+  bool testPass = false;
+  {
+    if (relativeError < relativeErrorTolerance)
+      testPass = true;
+    else
+      testPass = false;
+  }
+
+  std::cout << " test status = " << testPass << "\n" << std::flush;
+
 
   std::ofstream out;
   out.open("outTestAdaptiveQuadratureExpNeg10x");
@@ -117,4 +128,6 @@ main()
   
   delete mapping;
   delete parentToChildCellsManager;
+
+  return testPass ? 0 : 1;
 }
