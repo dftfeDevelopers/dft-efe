@@ -1,0 +1,86 @@
+{
+  "Mode": {
+    "calculationType": "psp",
+    "spinMode": "Unpolarized"
+  },
+  "HXTest": {
+    "referenceFile": "pseudodojo.Fe_unpol.json"
+  },
+  "Geometry": {
+    "domainVectors": [
+      [32.0, 0.0, 0.0],
+      [0.0, 32.0, 0.0],
+      [0.0, 0.0, 32.0]
+    ],
+    "periodicX": false,
+    "periodicY": false,
+    "periodicZ": false
+  },
+  "Atoms": {
+    "coordinatesFile": "FeAtomPSP.in",
+    "enrichmentDataDir": ".",
+    "enrichmentData": {
+      "Fe": "pseudodojo.Fe_unpol.json"
+    },
+    "pseudopotentialDir": ".",
+    "pseudopotentialData": {
+      "Fe": "Fe.upf"
+    }
+  },
+  "Mesh": {
+    "feOrderElectrostatics": 4,
+    "feOrderEigenSolve": 4,
+    "radiusAtAtom": 0.0,
+    "meshSizeAtAtom": 1.0,
+    "radiusAroundAtom": 3.0,
+    "meshSizeAroundAtom": 1.0
+  },
+  "Basis": {
+    "basisType": "OrthoEFE"
+  },
+  "Electrostatics": {
+    "rc": 0.6,
+    "isNumericalNuclearSolve": false,
+    "isDeltaRhoPoissonSolve": false
+  },
+  "XC": {
+    "functional": "LDA-PW"
+  },
+  "Quadrature": {
+    "TotalChargeStiffnessMatrix": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "NuclearChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    },
+    "ElectronicChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "KineticHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "ElectrostaticsHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "EXCHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "AtomCenterNonLocalOperator": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    }
+  }
+}

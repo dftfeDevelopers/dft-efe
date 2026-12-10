@@ -1,0 +1,83 @@
+{
+  "Mode": {
+    "calculationType": "ae",
+    "spinMode": "Unpolarized"
+  },
+  "HXTest": {
+    "referenceFile": "allelec.Fe.json"
+  },
+  "Geometry": {
+    "domainVectors": [
+      [32.0, 0.0, 0.0],
+      [0.0, 32.0, 0.0],
+      [0.0, 0.0, 32.0]
+    ],
+    "periodicX": false,
+    "periodicY": false,
+    "periodicZ": false
+  },
+  "Atoms": {
+    "coordinatesFile": "FeAtomAE.in",
+    "enrichmentDataDir": ".",
+    "enrichmentData": {
+      "Fe": "allelec.Fe.json"
+    }
+  },
+  "Mesh": {
+    "feOrderElectrostatics": 4,
+    "feOrderEigenSolve": 4,
+    "radiusAtAtom": 0.0,
+    "meshSizeAtAtom": 1.0,
+    "radiusAroundAtom": 3.0,
+    "meshSizeAroundAtom": 1.0
+  },
+  "Basis": {
+    "basisType": "OrthoEFE"
+  },
+  "Electrostatics": {
+    "rc": 0.6,
+    "isNumericalNuclearSolve": false,
+    "isDeltaRhoPoissonSolve": false
+  },
+  "XC": {
+    "functional": "LDA-PW"
+  },
+  "Quadrature": {
+    "TotalChargeStiffnessMatrix": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "NuclearChargeRhs": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "ElectronicChargeRhs": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "KineticHamiltonian": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "ElectrostaticsHamiltonian": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "EXCHamiltonian": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    }
+  }
+}

@@ -24,71 +24,51 @@
  */
 
 /*
- * Parallel test of EnrichmentIdsPartition, with and without periodicity.
+ * Parallel test of EnrichmentIdsPartition with periodicity. The non periodic
+ * path is covered by TestEnrichmentIdsPartitionNonPeriodic, so that a break in
+ * one of the two says which.
  *
- * The periodic run is the point of the test. It is checked against an oracle
- * built inside the test rather than against stored reference output, so that
- * the check stays valid when the mesh, the atom count or the number of
- * processors changes:
+ * It is checked against an oracle built inside the test rather than against
+ * stored reference output, so the check stays valid when the mesh, the atom
+ * count or the number of processors changes:
  *
  *   Oracle A (partition logic). For every locally owned cell the test
  *     recomputes, from the atom coordinates and the generator's truncated
  *     image list, which enrichments overlap that cell and which origins --
- *     master atom and periodic images -- reach it, applying the same
- *     per orbital cutoff the class applies. The recomputed sequence must
- *     match overlappingEnrichmentIdsInCells() and getExtendedAtomIdsForCellEnrich()
- *     entry by entry. This pins the extended atom id encoding, the offsets
- *     into the per cell origin list, the per orbital filtering and, in
- *     parallel, the case a serial run cannot reach: an atom that is only
- *     visible on this processor through one of its images.
+ *     master atom and periodic images -- reach it, applying the same per
+ *     orbital cutoff the class applies. The recomputed sequence must match
+ *     overlappingEnrichmentIdsInCells() and
+ *     getExtendedAtomIdsForCellEnrich() entry by entry.
  *
  *   Oracle B (envelope coverage). Independently of the generator, the test
  *     enumerates lattice translations of every atom and requires that any
  *     translation reaching a locally owned cell is present in the truncated
  *     image list. A truncated envelope that is too small would silently drop
- *     enrichments rather than fail, so it is checked directly.
+ *     enrichments rather than fail.
  *
- * On top of those, the ownership of the enrichment ids across processors is
- * checked to be a contiguous disjoint tiling, and the ghost set of each
- * processor is pinned exactly: it must be the ids its own cells overlap and it
- * does not own, no fewer and no more. Too few would leave a processor unable
- * to evaluate an enrichment its cells need; too many would inflate the halo
- * payload without ever failing anything, which is the cost periodicity is most
- * likely to introduce quietly. Each ghost is also required to be owned by
- * exactly one processor.
+ * Oracle B runs on two geometries. The first is 2.5 reaches wide, where a
+ * ball reaches only the neighbouring copy and the lattice sum stops at one
+ * shell. The second is narrower than a single ball, so every ball passes
+ * through the box and comes back repeatedly and enrichments arrive through
+ * images two and three cells out; the run requires that such far images were
+ * both produced and found, since a one shell envelope would drop them without
+ * failing anything.
  *
- * The periodic geometry is sized from the enrichment cutoff read out of the
- * atom data file so that images are guaranteed to matter: the box edge is 2.5
- * times the largest enrichment reach, which leaves cells that no master atom
- * reaches but some image does. The test refuses to pass if no such cell turned
- * up, so that it cannot succeed by exercising nothing.
- *
- * Both meshes are then refined twice in shrinking shells around the atoms, so
- * the cells come in three sizes and carry hanging nodes. A uniform mesh gives
- * every cell the same relation to the cutoff balls and tests one case many
- * times over; refined cells vary in size by a factor of four, and since the
- * atoms sit next to the faces the finest of them straddle the periodic
- * boundary, which is where an image reaches a cell its master cannot.
- *
- * The non periodic run is a separate, larger box with the atoms pulled into
- * the middle. Without periodicity an enrichment ball is not allowed to spill
- * out of the domain, so that geometry keeps every ball clear of the boundary
- * by more than one reach. It exists to confirm the periodic additions left the
- * non periodic behaviour untouched: one origin per enrichment, the master
- * itself.
+ * On top of those, ownership of the enrichment ids across processors is
+ * checked to be a contiguous disjoint tiling, and each processor's ghost set
+ * is pinned exactly: the ids its own cells overlap and it does not own, no
+ * fewer and no more.
  */
 
-// For the Base class
-// What is tested: EnrichmentIdsPartition under periodic boundary
-// conditions, where an atom's periodic images extend its enrichment
-// footprint beyond what the master atom alone reaches.
+// What is tested: EnrichmentIdsPartition on a fully periodic box, against an
+// oracle recomputed in the test.
 
-// Passes if: the partition reports no mismatches, and the geometry still
-// exercises the periodic path, meaning at least one cell is reached by an
-// image and at least one is reached only by images. Those last two are
-// guards rather than results: without them the test would go green by
-// simply never touching the code it exists to cover. The counts are
-// reduced over all processors before any of this is decided.
+// Passes if: no processor reports a mismatch, every owned id belongs to an
+// atom that processor owns, and the periodic path was actually exercised --
+// some cell is reached by an image, some cell is reached only by images, and
+// on the narrow box some image two or more cells out reaches a cell. Without
+// those the geometry could stop exercising periodicity and the test would go
+// quietly green.
 
 #include <basis/TriangulationBase.h>
 #include <basis/TriangulationDealiiParallel.h>
@@ -115,6 +95,7 @@
 #include <set>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cfloat>
 
 namespace
@@ -231,6 +212,15 @@ namespace
     triangulation->createUniformParallelepiped(subdivisions,
                                                domainVectors,
                                                isPeriodicFlags);
+
+    // Translate the main grid so that midpoint is at center. The partition
+    // classes and the image generator work in that centred frame, so the mesh
+    // has to be moved into it before the faces are marked, which is the call
+    // order GenerateMesh uses.
+    Point translation(dim, 0.0);
+    for (auto &i : domainVectors)
+      translation += 0.5 * i;
+    triangulation->shiftTriangulation(-1.0 * translation);
     // A no-op when nothing is flagged periodic, and it has to happen on the
     // coarsest level, before any refinement.
     triangulation->markPeriodicFaces(isPeriodicFlags, domainVectors);
@@ -386,7 +376,8 @@ main()
   std::vector<Point> atomCoordinatesVec(nAtoms, Point(dim, 0.0));
   for (size_type i = 0; i < nAtoms; i++)
     for (size_type k = 0; k < dim; k++)
-      atomCoordinatesVec[i][k] = atomFractions[i][k] * domainLength;
+      atomCoordinatesVec[i][k] =
+        (atomFractions[i][k] - 0.5) * domainLength;
 
   std::vector<double> refineRadii;
   refineRadii.resize(refineRadiusFractions.size(), 0.0);
@@ -778,6 +769,28 @@ main()
         }
     }
 
+  // Which ids a processor owns, not merely that the ranges tile. A tiling can
+  // be structurally perfect and still hand a processor ids belonging to atoms
+  // it does not own, which the contiguity check above cannot see. Images own
+  // nothing, so periodicity must not move an id's owner either.
+  {
+    const std::vector<size_type> ownedAtomIds =
+      atomIdsPartition->locallyOwnedAtomIds();
+    std::set<size_type> ownedAtomSet(ownedAtomIds.begin(), ownedAtomIds.end());
+
+    for (global_size_type id = ownedRange.first; id < ownedRange.second; id++)
+      {
+        const size_type atomId = enrichmentIdsPartition->getAtomId(id);
+        if (ownedAtomSet.count(atomId) == 0)
+          {
+            nFailures++;
+            failureMsg << "rank " << rank << ": enrichment id " << id
+                       << " is owned here but its atom " << atomId
+                       << " is not\n";
+          }
+      }
+  }
+
   // The ghost list has to be sorted, free of repeats, disjoint from the owned
   // range, and inside the global id space.
   for (size_type i = 0; i < ghostIds.size(); i++)
@@ -862,116 +875,144 @@ main()
       }
   }
 
-  //
-  // ---------------------------------------------------------------------
-  // Non periodic case, on its own larger box
-  // ---------------------------------------------------------------------
-  //
-  // Without periodicity an enrichment ball may not spill out of the domain, so
-  // this box is four reaches wide and the atoms are pulled into the middle
-  // fifth to fourth of it. Every ball then clears the boundary by more than a
-  // full reach. The run confirms the periodic additions left this path alone:
-  // one origin per enrichment, the master itself.
-  //
-  const double       domainLengthNonPeriodic = 4.0 * maxEnrichmentReach;
-  std::vector<bool>  noPeriodicFlags(dim, false);
-  std::vector<Point> domainVectorsNonPeriodic(dim, Point(dim, 0.0));
-  for (size_type k = 0; k < dim; k++)
-    domainVectorsNonPeriodic[k][k] = domainLengthNonPeriodic;
 
-  // The same relative arrangement, squeezed into [0.3, 0.7] of the edge.
-  std::vector<Point> atomCoordinatesNonPeriodic(nAtoms, Point(dim, 0.0));
+  //
+  // ---------------------------------------------------------------------
+  // Multiple wraps, on a box narrower than one enrichment ball
+  // ---------------------------------------------------------------------
+  //
+  // The box above is 2.5 reaches wide, so a ball leaves the primary cell and
+  // reaches at most the neighbouring copy: the lattice sum stops at the first
+  // shell, and a truncation that only ever looks one cell out would pass.
+  // Here the edge is a fraction of a reach, so every ball passes through the
+  // box and comes back several times, and an enrichment reaches a cell
+  // through images two and three cells away. Those far origins are the ones
+  // an envelope sized for a single shell drops silently.
+  //
+  // Image only cells are not asked for here and cannot exist: a ball this
+  // wide relative to the box covers every cell from the master as well. That
+  // is why this is a second geometry rather than a change to the first.
+  //
+  const double       domainLengthWrap = 0.6 * maxEnrichmentReach;
+  std::vector<Point> domainVectorsWrap(dim, Point(dim, 0.0));
+  for (size_type k = 0; k < dim; k++)
+    domainVectorsWrap[k][k] = domainLengthWrap;
+
+  std::vector<Point> atomCoordinatesWrap(nAtoms, Point(dim, 0.0));
   for (size_type i = 0; i < nAtoms; i++)
     for (size_type k = 0; k < dim; k++)
-      atomCoordinatesNonPeriodic[i][k] =
-        (0.3 + 0.4 * atomFractions[i][k]) * domainLengthNonPeriodic;
+      atomCoordinatesWrap[i][k] =
+        (atomFractions[i][k] - 0.5) * domainLengthWrap;
 
-  std::vector<double> refineRadiiNonPeriodic;
-  refineRadiiNonPeriodic.resize(refineRadiusFractions.size(), 0.0);
+  std::vector<double> refineRadiiWrap;
+  refineRadiiWrap.resize(refineRadiusFractions.size(), 0.0);
   for (size_type i = 0; i < refineRadiusFractions.size(); i++)
-    refineRadiiNonPeriodic[i] =
-      refineRadiusFractions[i] * domainLengthNonPeriodic;
+    refineRadiiWrap[i] = refineRadiusFractions[i] * domainLengthWrap;
 
-  std::vector<std::vector<Point>> cellVerticesVectorNonPeriodic;
-  std::vector<double>             minboundNonPeriodic, maxboundNonPeriodic;
-  std::shared_ptr<dftefe::basis::TriangulationBase> triangulationNonPeriodic =
+  std::vector<std::vector<Point>> cellVerticesVectorWrap;
+  std::vector<double>             minboundWrap, maxboundWrap;
+  std::shared_ptr<dftefe::basis::TriangulationBase> triangulationWrap =
     buildMesh(comm,
               subdivisions,
-              domainVectorsNonPeriodic,
-              noPeriodicFlags,
-              atomCoordinatesNonPeriodic,
-              refineRadiiNonPeriodic,
-              cellVerticesVectorNonPeriodic,
-              minboundNonPeriodic,
-              maxboundNonPeriodic);
+              domainVectorsWrap,
+              isPeriodicFlags,
+              atomCoordinatesWrap,
+              refineRadiiWrap,
+              cellVerticesVectorWrap,
+              minboundWrap,
+              maxboundWrap);
 
-  const size_type nGlobalCellsNonPeriodic =
-    triangulationNonPeriodic->nGlobalCells();
-  const double minElementLengthNonPeriodic =
-    triangulationNonPeriodic->minElementLength();
-  const double maxElementLengthNonPeriodic =
-    triangulationNonPeriodic->maxElementLength();
   if (rank == 0)
-    std::cout << "Non periodic mesh: " << nGlobalCellsNonPeriodic
-              << " cells, element length from "
-              << minElementLengthNonPeriodic << " to "
-              << maxElementLengthNonPeriodic << "\n"
+    std::cout << "Multiple wrap mesh: " << triangulationWrap->nGlobalCells()
+              << " cells, box edge " << domainLengthWrap << " against a reach "
+              << "of " << maxEnrichmentReach << ", so a ball spans "
+              << maxEnrichmentReach / domainLengthWrap << " boxes\n"
               << std::flush;
 
   std::shared_ptr<const dftefe::basis::AtomIdsPartition<dim>>
-    atomIdsPartitionNonPeriodic =
+    atomIdsPartitionWrap =
       std::make_shared<dftefe::basis::AtomIdsPartition<dim>>(
-        atomCoordinatesNonPeriodic,
-        minboundNonPeriodic,
-        maxboundNonPeriodic,
-        cellVerticesVectorNonPeriodic,
+        atomCoordinatesWrap,
+        minboundWrap,
+        maxboundWrap,
+        cellVerticesVectorWrap,
         tolerance,
         comm);
 
-  std::shared_ptr<const dftefe::basis::EnrichmentIdsPartition<dim>>
-    enrichmentIdsPartitionNonPeriodic =
-      std::make_shared<dftefe::basis::EnrichmentIdsPartition<dim>>(
-        atomSphericalDataContainer,
-        atomIdsPartitionNonPeriodic,
-        atomSymbolVec,
-        atomCoordinatesNonPeriodic,
-        fieldName,
-        minboundNonPeriodic,
-        maxboundNonPeriodic,
-        additionalCutoff,
-        domainVectorsNonPeriodic,
-        noPeriodicFlags,
-        cellVerticesVectorNonPeriodic,
-        comm);
+  const double cutOffTruncWrap =
+    std::max(dftefe::basis::PeriodicImageAtomGeneratorDefaults::CUTOFF_TRUNC,
+             maxEnrichmentReach);
 
-  const std::vector<std::vector<global_size_type>> overlapIdsNonPeriodic =
-    enrichmentIdsPartitionNonPeriodic->overlappingEnrichmentIdsInCells();
+  std::shared_ptr<const dftefe::basis::PeriodicImageAtomGenerator>
+    imageAtomGeneratorWrap =
+      std::make_shared<const dftefe::basis::PeriodicImageAtomGenerator>(
+        atomCoordinatesWrap,
+        atomChargesVec,
+        domainVectorsWrap,
+        isPeriodicFlags,
+        dftefe::basis::PeriodicImageAtomGeneratorDefaults::CUTOFF,
+        cutOffTruncWrap);
 
-  size_type nCellEnrichNonPeriodic = 0;
-  for (size_type iCell = 0; iCell < overlapIdsNonPeriodic.size(); iCell++)
-    {
-      nCellEnrichNonPeriodic += overlapIdsNonPeriodic[iCell].size();
-      for (size_type enrichIdInCell = 0;
-           enrichIdInCell < overlapIdsNonPeriodic[iCell].size();
-           enrichIdInCell++)
-        {
-          const std::vector<size_type> origins =
-            enrichmentIdsPartitionNonPeriodic->getExtendedAtomIdsForCellEnrich(
-              iCell, enrichIdInCell);
-          const size_type master =
-            enrichmentIdsPartitionNonPeriodic->getAtomId(
-              overlapIdsNonPeriodic[iCell][enrichIdInCell]);
-          if (origins.size() != 1 || origins[0] != master)
-            {
-              nFailures++;
-              failureMsg << "rank " << rank << ", non periodic cell " << iCell
-                         << ", enrichment " << enrichIdInCell
-                         << " of the cell: without periodicity the origin "
-                            "list must be the master alone, got "
-                         << origins.size() << " entries\n";
-            }
-        }
-    }
+  const std::vector<Point> &imagePositionsTruncWrap =
+    imageAtomGeneratorWrap->getImagePositionsTrunc();
+
+  //
+  // Every lattice translation whose ball reaches one of this processor's
+  // cells has to be in the truncated image list, whatever shell it sits in.
+  // The shell count is taken from the envelope the generator was given, so
+  // the search is at least as wide as the list being checked.
+  //
+  const int nShellsWrap =
+    (int)std::ceil(2.0 * cutOffTruncWrap / domainLengthWrap) + 1;
+
+  size_type nFarImagesReaching = 0;
+  for (size_type iAtom = 0; iAtom < nAtoms; iAtom++)
+    for (int ix = -nShellsWrap; ix <= nShellsWrap; ix++)
+      for (int iy = -nShellsWrap; iy <= nShellsWrap; iy++)
+        for (int iz = -nShellsWrap; iz <= nShellsWrap; iz++)
+          {
+            if (ix == 0 && iy == 0 && iz == 0)
+              continue;
+
+            const int shift[dim]  = {ix, iy, iz};
+            Point     translate   = atomCoordinatesWrap[iAtom];
+            int       maxAbsShift = 0;
+            for (size_type k = 0; k < dim; k++)
+              {
+                translate[k] += shift[k] * domainLengthWrap;
+                maxAbsShift = std::max(maxAbsShift, std::abs(shift[k]));
+              }
+
+            if (!ballOverlapsBox(translate,
+                                 maxEnrichmentReach,
+                                 minboundWrap,
+                                 maxboundWrap))
+              continue;
+
+            bool found = false;
+            for (auto iImage :
+                 imageAtomGeneratorWrap->getImageIdsForMasterTrunc(iAtom))
+              {
+                bool same = true;
+                for (size_type k = 0; k < dim; k++)
+                  if (std::abs(imagePositionsTruncWrap[iImage][k] -
+                               translate[k]) > tolerance)
+                    same = false;
+                if (same)
+                  found = true;
+              }
+
+            if (!found)
+              {
+                nFailures++;
+                failureMsg << "rank " << rank << ": the translation (" << ix
+                           << ", " << iy << ", " << iz << ") of atom " << iAtom
+                           << " reaches this processor's cells but is missing "
+                              "from the truncated image list\n";
+              }
+            else if (maxAbsShift >= 2)
+              nFarImagesReaching++;
+          }
 
   //
   // Reductions: the run fails if any processor failed, and it also fails if
@@ -981,8 +1022,8 @@ main()
                                      nCellEnrichWithImage,
                                      nCellEnrichImageOnly,
                                      nCellEnrichPeriodic,
-                                     nCellEnrichNonPeriodic,
-                                     (size_type)ghostIds.size()};
+                                     (size_type)ghostIds.size(),
+                                     nFarImagesReaching};
   std::vector<size_type> globalCounts(localCounts.size(), 0);
   dftefe::utils::mpi::MPIAllreduce<dftefe::utils::MemorySpace::HOST>(
     localCounts.data(),
@@ -992,39 +1033,31 @@ main()
     dftefe::utils::mpi::MPISum,
     comm);
 
-  // Flushed explicitly: the checks below end the run by throwing, and an
-  // uncaught exception terminates without flushing the streams, which would
-  // lose exactly the diagnostics that say what went wrong.
+  // Flushed explicitly: an uncaught exception terminates without flushing the
+  // streams, which would lose exactly the diagnostics that say what failed.
   if (nFailures > 0)
     std::cout << failureMsg.str() << std::flush;
 
   if (rank == 0)
     {
-      std::cout << "Periodic box edge: " << domainLength
-                << ", non periodic box edge: " << domainLengthNonPeriodic
-                << "\n";
+      std::cout << "Periodic box edge: " << domainLength << "\n";
       std::cout << "Total enrichment ids: " << nTotalEnrichmentIds << "\n";
       std::cout << "Truncated images generated: " << imagePositionsTrunc.size()
                 << "\n";
-      std::cout << "Cell-enrichment pairs over all cells, periodic: "
-                << globalCounts[3] << ", non periodic: " << globalCounts[4]
+      std::cout << "Cell-enrichment pairs over all cells: " << globalCounts[3]
                 << "\n";
-      std::cout << "Cell-enrichment pairs reached by at least one image: "
-                << globalCounts[1]
+      std::cout << "Cells reached by an image: " << globalCounts[1]
                 << ", of which reached only by images: " << globalCounts[2]
                 << "\n";
       // Worth watching rather than asserting on: periodicity widens each
-      // atom's footprint, so this is the halo payload the MPI pattern will
-      // carry.
+      // atom's footprint, so this is the halo payload the MPI pattern carries.
       std::cout << "Ghost enrichment ids summed over processors: "
-                << globalCounts[5] << "\n"
+                << globalCounts[4] << "\n";
+      std::cout << "Images two or more cells out that reach a processor's "
+                << "cells: " << globalCounts[5] << "\n"
                 << std::flush;
     }
 
-  // A pass with no image contribution anywhere would mean the geometry stopped
-  // exercising the periodic path, so treat it as a failure rather than let the
-  // test go quietly green. Every processor has the reduced counts, so every
-  // processor decides the same way.
   // run test
   bool testPass = false;
   {
@@ -1032,12 +1065,14 @@ main()
     // decides the same way without a further reduction
     const dftefe::global_size_type mismatchesExpected = 0;
 
-    // a run with no image contribution anywhere would mean the geometry
-    // stopped exercising the periodic path, so it fails rather than going
-    // quietly green
-    bool imagesReachedCells   = (globalCounts[1] > 0);
-    bool imageOnlyCellsExist  = (globalCounts[2] > 0);
-    bool noMismatches         = (globalCounts[0] == mismatchesExpected);
+    bool noMismatches        = (globalCounts[0] == mismatchesExpected);
+    bool imagesReachedCells  = (globalCounts[1] > 0);
+    bool imageOnlyCellsExist = (globalCounts[2] > 0);
+
+    // The narrow box has to have actually produced origins beyond the first
+    // shell, or the multiple wrap geometry stopped testing anything that the
+    // wide box does not already cover.
+    bool multipleWrapsExercised = (globalCounts[5] > 0);
 
     if (rank == 0)
       std::cout << "mismatches " << globalCounts[0] << " expected "
@@ -1045,7 +1080,8 @@ main()
                 << globalCounts[1] << ", cells reached only by images "
                 << globalCounts[2] << "\n";
 
-    if (imagesReachedCells && imageOnlyCellsExist && noMismatches)
+    if (noMismatches && imagesReachedCells && imageOnlyCellsExist &&
+        multipleWrapsExercised)
       testPass = true;
     else
       testPass = false;
@@ -1053,6 +1089,7 @@ main()
 
   if (rank == 0)
     std::cout << " test status = " << testPass << "\n" << std::flush;
+
 
 
   dftefe::utils::mpi::MPIFinalize();

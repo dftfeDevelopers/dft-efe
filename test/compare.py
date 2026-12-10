@@ -33,9 +33,12 @@ A field the reference names and the run did not write is a failure, which
 is what keeps a reference from quietly covering less than it reads as
 covering.
 
---update overwrites the reference with the run's summary. Regenerating a
-reference is meant to be a visible diff under review, never a silent
-retune, so this exists as its own flag and prints what it changed.
+--update overwrites the reference with the run's summary. With --key it
+replaces only the reference lines starting with the key, appending them
+when there are none, so one benchmark file can hold several tests'
+entries. Regenerating a reference is meant to be a visible diff under
+review, never a silent retune, so this exists as its own flag and prints
+what it changed.
 """
 
 import argparse
@@ -160,14 +163,6 @@ def mainKeyed(args):
             "compare.py: the run wrote no \"{}\"\n".format(args.produced))
         return 1
 
-    if args.update:
-        with open(args.reference, "w") as handle:
-            handle.write(produced)
-        sys.stdout.write(
-            "compare.py: rewrote {} from {}. Review the diff.\n".format(
-                args.reference, args.produced))
-        return 0
-
     try:
         with open(args.reference) as handle:
             reference = handle.read()
@@ -177,6 +172,32 @@ def mainKeyed(args):
             "report a pass for a run nothing checked.\n".format(
                 args.reference))
         return 1
+
+    if args.update:
+        # only the key's lines change, so other tests' entries survive
+        newLines = [line for line in produced.splitlines()
+                    if line.strip().startswith(args.key)]
+        if not newLines:
+            sys.stderr.write("compare.py: the run wrote no \"{}\" line\n"
+                             .format(args.key))
+            return 1
+        kept = []
+        inserted = False
+        for line in reference.splitlines():
+            if line.strip().startswith(args.key):
+                if not inserted:
+                    kept.extend(newLines)
+                    inserted = True
+                continue
+            kept.append(line)
+        if not inserted:
+            kept.extend(newLines)
+        with open(args.reference, "w") as handle:
+            handle.write("\n".join(kept) + "\n")
+        sys.stdout.write(
+            "compare.py: rewrote the \"{}\" lines of {} from {}. Review "
+            "the diff.\n".format(args.key, args.reference, args.produced))
+        return 0
 
     failures = compareKeyed(reference, produced, args.key, args.tolerance,
                             args.norm, args.relative)

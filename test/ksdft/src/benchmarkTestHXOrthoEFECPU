@@ -1,0 +1,6 @@
+# HX timing benchmarks, CPU: rank seconds of 100 applies, 2 ranks.
+# One line per case and CPU type; compare.py --key "<key>" --update
+# rewrites one line and appends it when missing.
+HXRankSeconds AllElectron x86_64: 1.61976
+HXRankSeconds PSPUnpolarized x86_64: 1.58383
+HXRankSeconds PSPPolarized x86_64: 3.53438

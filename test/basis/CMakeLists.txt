@@ -74,8 +74,18 @@ add_dftefe_unit_test(NAME TestAtomIdsPartitionParallel
                      DATA src/AtomData.in src/smeared_charge.json
                      LABELS unit fast cpu parallel basis)
 
-add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionParallel
-                     SOURCE src/TestEnrichmentIdsPartitionParallel.cpp
+# The two partitioner runs are separate tests so that a break in one says
+# whether it is the periodic path or the plain one.
+add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionNonPeriodic
+                     SOURCE src/TestEnrichmentIdsPartitionNonPeriodic.cpp
+                     LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
+                          dft-efe-linalg dft-efe-atoms
+                     RANKS 5
+                     DATA src/pseudodojo.C.json src/AtomData.in
+                     LABELS unit fast cpu parallel basis)
+
+add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionPeriodic
+                     SOURCE src/TestEnrichmentIdsPartitionPeriodic.cpp
                      LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
                           dft-efe-linalg dft-efe-atoms
                      RANKS 5

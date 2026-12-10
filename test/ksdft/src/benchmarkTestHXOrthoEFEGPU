@@ -1,0 +1,6 @@
+# HX timing benchmarks, GPU: GPU seconds (one per rank) of 500 applies.
+# One line per case and GPU vendor; compare.py --key "<key>" --update
+# rewrites one line and appends it when missing.
+HXGPUSeconds AllElectron nvidia: 1.93251
+HXGPUSeconds PSPUnpolarized nvidia: 3.21052
+HXGPUSeconds PSPPolarized nvidia: 6.32547
