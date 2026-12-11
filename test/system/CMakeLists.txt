@@ -3,29 +3,27 @@
 # against a reference committed beside the case, so nothing in this
 # subtree compiles.
 #
-# The tiers are speed tiers, enforced by the TIMEOUT the LABELS imply:
-# fast under a minute, medium under ten, slow under an hour. See test.md
-# 7.1 for what each tier is meant to cover.
+# The speed labels follow the measured run time, enforced by the TIMEOUT
+# they imply: the device twins take under 30 s and are fast (a minute),
+# the CPU runs up to about 200 s and are medium (ten minutes).
 #
 # A case needs "Output/writeSummary": true in its param.json, which is
 # what makes the driver write the file compare.py reads.
 #
-# No case is registered yet. The driver writes the summary, but nothing
-# yet pins the numerics that are free to drift between runs -- see
-# test.md 7.3 -- so no run has a reference it would keep matching.
-#
-# Three cases belong here and have no param.json yet: an all electron
-# classical SCF, an all electron ortho EFE SCF, and a classical SCF on an
-# ONCV pseudopotential. They existed as unit executables that stopped
-# compiling and were removed from test/ksdft/src; what they set up, down to
-# the mesh and the SCF tolerances, is the recipe for the parameter files,
-# and is readable with
-#   git show 0012bc22:test/ksdft/src/TestKSDFTClassical.cpp
-#   git show 0012bc22:test/ksdft/src/TestKSDFTOrthoEFE.cpp
-#   git show 0012bc22:test/ksdft/src/TestKSDFTClassicalPSP.cpp
-# The all electron cases read H.xml and Be1s2s.xml, removed in the same
-# commit and recoverable the same way.
+# A summary also carries the SCF iteration count and final residual, and
+# compare.py fails a run that stopped on maxSCFIter before reading any
+# energy. Each case has one reference.json, shared by its CPU and GPU runs
+# and any rank count; makeAllReferences.sh writes the missing ones.
 
-# add_subdirectory(fast)
-# add_subdirectory(medium)
-# add_subdirectory(slow)
+# The periodic cases are Fe BCC, unpolarized and collinear; the non
+# periodic ones a five atom cluster with a vacancy, Cu for the
+# pseudopotential cases and Si for the all electron ones, whose classical
+# case is a single Si atom. All are on coarse
+# meshes, 2 Bohr within 4 Bohr of an atom and unrefined beyond, at order 4
+# for pseudopotential and 3 for all electron, with the Chebyshev degree
+# taken from the spectrum. pseudopotential/ and allElectron/ hold the two
+# kinds of case. A new case's reference is written with
+# makeAllReferences.sh, run from the build directory.
+
+add_subdirectory(pseudopotential)
+add_subdirectory(allElectron)

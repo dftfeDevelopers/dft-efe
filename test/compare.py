@@ -3,6 +3,7 @@
 its case.
 
     compare.py --reference <file> --produced <file> [--tolerance <t>]
+               [--component-tolerance <t>]
     compare.py --reference <file> --produced <file> --update
     compare.py --reference <file> --produced <file> --key "Values:"
                [--norm L1|L2|inf|point] [--relative]
@@ -23,9 +24,19 @@ under the rule its own type implies:
            reduction are all counts, so a changed mesh or a changed
            iteration count fails even when the energy survives.
   float    within the tolerance, which is absolute and in Hartree for an
-           energy.
+           energy. The kinetic, electrostatic and exchange-correlation
+           components take --component-tolerance instead: the total energy
+           is variational, so its error is second order in the density's,
+           but each component moves first order, and two runs converged to
+           the same residual tolerance agree on them only to about 1e-7.
+           scfResidualNorm is not compared, only checked against its
+           tolerance below.
   string,  exact.
   bool
+
+Before any field is compared, a JSON summary has to show a converged SCF:
+a residual above its tolerance, which only an SCF stopped by maxSCFIter
+leaves, fails the run and is refused by --update.
 
 A field the run writes and the reference does not name is ignored, so the
 driver can grow a field without invalidating every reference in the tree.
@@ -120,10 +131,15 @@ def flatten(value, prefix=""):
     return flat
 
 
-def compare(reference, produced, tolerance):
+COMPONENT_FIELDS = ["kineticEnergy", "electrostaticEnergy", "xcEnergy"]
+
+
+def compare(reference, produced, tolerance, componentTolerance):
     """Return the list of disagreements, empty when the run matches."""
     failures = []
     for field, expected in flatten(reference).items():
+        if field == "scfResidualNorm":
+            continue
         if field not in produced:
             failures.append("{}: missing from the run's summary".format(field))
             continue
@@ -144,11 +160,13 @@ def compare(reference, produced, tolerance):
                     field, actual, expected))
             continue
 
+        fieldTolerance = (componentTolerance if field in COMPONENT_FIELDS
+                          else tolerance)
         difference = abs(actual - expected)
-        if difference > tolerance:
+        if difference > fieldTolerance:
             failures.append(
                 "{}: {!r}, expected {!r} (off by {:.3e}, tolerance {:g})".format(
-                    field, actual, expected, difference, tolerance))
+                    field, actual, expected, difference, fieldTolerance))
 
     return failures
 
@@ -217,6 +235,9 @@ def main():
     parser.add_argument("--reference", required=True)
     parser.add_argument("--produced", required=True)
     parser.add_argument("--tolerance", type=float, default=1e-8)
+    parser.add_argument("--component-tolerance", type=float, default=1e-6,
+                        help="for the energy components, which move first "
+                             "order in the density error")
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--key",
                         help="compare the numbers on lines starting with "
@@ -246,9 +267,31 @@ def main():
                 args.produced, error))
         return 1
 
+    # an SCF stopped by the iteration cap writes energies that look like an
+    # answer and are not one, so it fails here, before any energy is read,
+    # and it can never become a reference either
+    convergenceFields = ["numberSCFIterations", "maxSCFIter",
+                         "scfResidualNorm", "scfDensityResidualNormTolerance"]
+    missingFields = [f for f in convergenceFields if f not in produced]
+    if missingFields:
+        sys.stderr.write(
+            "compare.py: {} does not say whether the SCF converged; it has "
+            "no {}.\n".format(args.produced, ", ".join(missingFields)))
+        return 1
+    if (produced["scfResidualNorm"] >
+            produced["scfDensityResidualNormTolerance"]):
+        sys.stderr.write(
+            "compare.py: the SCF did not converge. It stopped on the "
+            "iteration cap after {} of maxSCFIter {} with density residual "
+            "{:.3e}, above its tolerance {:g}; no energy was compared.\n"
+            .format(produced["numberSCFIterations"], produced["maxSCFIter"],
+                    produced["scfResidualNorm"],
+                    produced["scfDensityResidualNormTolerance"]))
+        return 1
+
     if args.update:
         with open(args.reference, "w") as handle:
-            json.dump(produced, handle, indent=2, sort_keys=True)
+            json.dump(produced, handle, indent=2)
             handle.write("\n")
         sys.stdout.write(
             "compare.py: rewrote {} from {}. Review the diff.\n".format(
@@ -270,7 +313,8 @@ def main():
                 args.reference, error))
         return 1
 
-    failures = compare(reference, flatten(produced), args.tolerance)
+    failures = compare(reference, flatten(produced), args.tolerance,
+                       args.component_tolerance)
     if failures:
         sys.stderr.write(
             "summary does not match {}:\n".format(args.reference))

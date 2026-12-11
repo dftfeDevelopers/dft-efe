@@ -47,7 +47,6 @@
 #include <vector>
 #include <string>
 #include <cstdlib>
-#include <ctime>
 
 using size_type = dftefe::size_type;
 using global_size_type = dftefe::global_size_type;
@@ -87,7 +86,8 @@ int main()
   size_type numOwnedIndices = 1000;
   size_type maxNumGhostIndices = 50;
  
-  std::srand(std::time(nullptr)*rank);
+  // seeded by the rank alone, so a failing draw reproduces
+  std::srand(rank + 1);
   const global_size_type numGlobalIndices = numProcs*numOwnedIndices; 
   const global_size_type ownedIndexStart = rank*numOwnedIndices;
   const global_size_type ownedIndexEnd = ownedIndexStart + numOwnedIndices;

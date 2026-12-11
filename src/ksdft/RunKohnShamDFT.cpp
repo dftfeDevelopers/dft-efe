@@ -242,6 +242,8 @@ namespace dftefe
                << eigenSolverParams.eigenSolveResidualTolerance << "\n";
       rootCout << "  maxChebyshevFilterPass: "
                << eigenSolverParams.maxChebyshevFilterPass << "\n";
+      rootCout << "  startingWaveFunction: "
+               << eigenSolverParams.startingWaveFunction << "\n";
       rootCout << "  chebyshevPolynomialDegree: "
                << eigenSolverParams.chebyshevPolynomialDegree
                << (eigenSolverParams.chebyshevPolynomialDegree == 0 ?
@@ -634,6 +636,30 @@ namespace dftefe
               std::ofstream summary("dftefe_summary.json");
               summary << std::scientific << std::setprecision(16);
               summary << "{\n";
+              summary << "  \"numberWaveFunctionDofs\": "
+                      << waveFnDofHandler->nGlobalNodes() << ",\n";
+              summary << "  \"numberElectrostaticsDofs\": "
+                      << basisSetup.getElectrostaticsDofHandler()
+                           ->nGlobalNodes()
+                      << ",\n";
+              summary << "  \"numberCells\": "
+                      << waveFnDofHandler->nGlobalCells() << ",\n";
+              summary << "  \"numberQuadraturePoints\": " << numQuadPoints
+                      << ",\n";
+              summary << "  \"numberKPoints\": "
+                      << basisSetup.getKPoints().size() << ",\n";
+              // compare.py checks these first: an SCF stopped by the cap
+              // writes energies that look like an answer and are not one
+              summary << "  \"numberSCFIterations\": "
+                      << ksdftSetup->getKohnShamDFT().getNumSCFIterations()
+                      << ",\n";
+              summary << "  \"maxSCFIter\": " << scfParams.maxSCFIter
+                      << ",\n";
+              summary << "  \"scfResidualNorm\": "
+                      << ksdftSetup->getKohnShamDFT().getSCFResidualNorm()
+                      << ",\n";
+              summary << "  \"scfDensityResidualNormTolerance\": "
+                      << scfParams.scfDensityResidualNormTolerance << ",\n";
               summary << "  \"groundStateEnergy\": "
                       << ksdftSetup->getKohnShamDFT().getGroundStateEnergy()
                       << ",\n";
@@ -654,19 +680,7 @@ namespace dftefe
                       << ksdftSetup->getKohnShamDFT()
                            .getHamitonianXC()
                            ->getEnergy()
-                      << ",\n";
-              summary << "  \"numberWaveFunctionDofs\": "
-                      << waveFnDofHandler->nGlobalNodes() << ",\n";
-              summary << "  \"numberElectrostaticsDofs\": "
-                      << basisSetup.getElectrostaticsDofHandler()
-                           ->nGlobalNodes()
-                      << ",\n";
-              summary << "  \"numberCells\": "
-                      << waveFnDofHandler->nGlobalCells() << ",\n";
-              summary << "  \"numberQuadraturePoints\": " << numQuadPoints
-                      << ",\n";
-              summary << "  \"numberKPoints\": "
-                      << basisSetup.getKPoints().size() << "\n";
+                      << "\n";
               summary << "}\n";
             }
         }

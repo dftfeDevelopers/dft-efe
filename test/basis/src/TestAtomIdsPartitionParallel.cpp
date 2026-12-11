@@ -25,7 +25,7 @@
 
 // For the Base class
 // What is tested: AtomIdsPartition over the atoms in AtomData.in, run on
-// 6 ranks.
+// 4 and 8 ranks.
 
 // Passes if: the per processor counts sum to the number of atoms read;
 // the cumulative vector is their inclusive prefix sum and ends at that

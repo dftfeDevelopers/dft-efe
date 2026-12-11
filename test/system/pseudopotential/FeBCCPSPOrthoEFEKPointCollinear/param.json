@@ -1,0 +1,110 @@
+{
+  "_note": "Fe BCC, two atoms with the second displaced off the body centre, periodic, 2x2x2 shifted k-points with both symmetries, complex, collinear spin from a moment of 2.5 per atom, LDA, ONCV pseudopotential, ortho enriched basis, delta rho Poisson route with the Fe PseudoDojo pseudopotential TCIA data (smeared charge radius 0.3, ZZ correction radius 5, hence rc 5; staged from test/system/tciaPseudoDojo_rcSmear0p3_rcZZCorr5), converged SCF on a deliberately coarse mesh with the Chebyshev degree taken from the spectrum: a regression lock, not a physical answer. Pseudopotential and atomic data are staged from test/ksdft/src, the cell from FeBCC.in beside the cases.",
+  "Mode": {
+    "dataType": "complex",
+    "calculationType": "psp",
+    "spinMode": "Collinear",
+    "memorySpace": "host"
+  },
+  "Geometry": {
+    "domainVectors": [
+      [5.3680013, 0.0, 0.0],
+      [0.0, 5.3680013, 0.0],
+      [0.0, 0.0, 5.3680013]
+    ],
+    "periodicX": true,
+    "periodicY": true,
+    "periodicZ": true
+  },
+  "Atoms": {
+    "coordinatesFile": "FeBCC.in",
+    "enrichmentDataDir": ".",
+    "enrichmentData": {
+      "Fe": "pseudodojo.Fe_unpol.json"
+    },
+    "pseudopotentialDir": ".",
+    "pseudopotentialData": {
+      "Fe": "Fe.upf"
+    }
+  },
+  "Mesh": {
+    "feOrderElectrostatics": 4,
+    "feOrderEigenSolve": 4,
+    "radiusAtAtom": 0.0,
+    "meshSizeAtAtom": 1000000.0,
+    "radiusAroundAtom": 4.0,
+    "meshSizeAroundAtom": 2.0
+  },
+  "Basis": {
+    "basisType": "OrthoEFE"
+  },
+  "KPointInfo": {
+    "samplingPoints": [2, 2, 2],
+    "samplingShift": [true, true, true],
+    "useGroupSymmetry": true,
+    "useTimeReversalSymmetry": true
+  },
+  "Electrostatics": {
+    "rc": 5.0,
+    "isNumericalNuclearSolve": false,
+    "isDeltaRhoPoissonSolve": true,
+    "tciaFolder": ".",
+    "tciaOutFilePrefix": "data"
+  },
+  "SCF": {
+    "maxSCFIter": 100,
+    "scfDensityResidualNormTolerance": 1e-06,
+    "mixingHistory": 10,
+    "mixingParameter": 0.05,
+    "isAdaptiveAndersonMixingParameter": false,
+    "evaluateEnergyEverySCF": false
+  },
+  "EigenSolver": {
+    "numWantedEigenvalues": 0,
+    "eigenSolveResidualTolerance": 1e-03,
+    "smearingTemperature": 500.0,
+    "fermiEnergyTolerance": 1e-08,
+    "fracOccupancyTolerance": 1e-03,
+    "maxChebyshevFilterPass": 100,
+    "startingWaveFunction": "ATOMIC",
+    "chebyshevPolynomialDegree": 0
+  },
+  "XC": {
+    "functional": "LDA-PW"
+  },
+  "Output": {
+    "writeSummary": true
+  },
+  "Quadrature": {
+    "NuclearChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    },
+    "ElectronicChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "KineticHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "ElectrostaticsHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "EXCHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "AtomCenterNonLocalOperator": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    }
+  }
+}

@@ -28,6 +28,7 @@
 
 #include <variant>
 #include <basis/PeriodicImageAtomGenerator.h>
+#include <atoms/SphericalData.h>
 #include <ksdft/ElectrostaticLocalFE.h>
 #include <ksdft/ElectrostaticONCVNonLocFE.h>
 #include <ksdft/KineticFE.h>
@@ -221,7 +222,11 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization = {});
+                                       dim> &kPointSymmetrization = {},
+        /* One list of orbitals per atom starts the leading wavefunctions
+         * from the atomic orbitals; empty starts them all at random. */
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess = {});
 
 
       // used if numerical poisson solve vself canellation route taken
@@ -331,7 +336,11 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization = {});
+                                       dim> &kPointSymmetrization = {},
+        /* One list of orbitals per atom starts the leading wavefunctions
+         * from the atomic orbitals; empty starts them all at random. */
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess = {});
 
       // used if delta rho approach is taken with phi total from 1D KS solve
       // with analytical vself energy cancellation
@@ -437,7 +446,11 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization = {});
+                                       dim> &kPointSymmetrization = {},
+        /* One list of orbitals per atom starts the leading wavefunctions
+         * from the atomic orbitals; empty starts them all at random. */
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess = {});
 
       //// used if analytical vself canellation route taken with PSP
       KohnShamDFT(
@@ -540,7 +553,11 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization = {});
+                                       dim> &kPointSymmetrization = {},
+        /* One list of orbitals per atom starts the leading wavefunctions
+         * from the atomic orbitals; empty starts them all at random. */
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess = {});
 
 
       // used if delta rho with PSP approach is taken with phi total from 1D KS
@@ -648,7 +665,11 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization = {});
+                                       dim> &kPointSymmetrization = {},
+        /* One list of orbitals per atom starts the leading wavefunctions
+         * from the atomic orbitals; empty starts them all at random. */
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess = {});
 
       ~KohnShamDFT();
 
@@ -660,6 +681,20 @@ namespace dftefe
 
       double
       getFreeEnergy();
+
+      // the SCF iterations run and the density residual norm they ended on,
+      // so a caller can tell a converged solve from one stopped by the cap
+      size_type
+      getNumSCFIterations() const
+      {
+        return d_numSCFIter;
+      }
+
+      double
+      getSCFResidualNorm() const
+      {
+        return d_SCFResidualNorm;
+      }
 
       void
       printTotalInScopeTimings();
@@ -764,6 +799,8 @@ namespace dftefe
       utils::ConditionalOStream                        d_rootCout;
       bool                                             d_evaluateEnergyEverySCF;
       size_type                                        d_numMaxSCFIter;
+      size_type                                        d_numSCFIter;
+      double                                           d_SCFResidualNorm;
       std::map<basis::kpoint::KPointId, std::shared_ptr<const OpContext>> d_MContext,
         d_MInvContext;
       const utils::mpi::MPIComm &      d_mpiCommDomain;

@@ -6,10 +6,12 @@
 #         -DDFTEFE_REFERENCE=<file> -DDFTEFE_SUMMARY=<name>
 #         -DDFTEFE_TOLERANCE=<ha> -DDFTEFE_COMPARE=<compare.py>
 #         -DDFTEFE_PYTHON=<interpreter> -DDFTEFE_CMD=<argv>
+#         [-DDFTEFE_DATA=<paths>] [-DDFTEFE_PARAM=<file>]
+#         [-DDFTEFE_MEMORY_SPACE=device]
 #         -P RunDftefeSystemTest.cmake
 #
-# DFTEFE_CMD is pipe separated, because a semicolon separated list passed
-# through -D would arrive as several arguments.
+# DFTEFE_CMD and DFTEFE_DATA are pipe separated, because a semicolon
+# separated list passed through -D would arrive as several arguments.
 
 foreach(required DFTEFE_WORKDIR DFTEFE_CASE_DIR DFTEFE_REFERENCE
                  DFTEFE_SUMMARY DFTEFE_COMPARE DFTEFE_PYTHON DFTEFE_CMD)
@@ -63,6 +65,25 @@ file(MAKE_DIRECTORY ${DFTEFE_WORKDIR})
 # coordinates or pseudopotential by relative path finds them.
 file(GLOB casefiles ${DFTEFE_CASE_DIR}/*)
 file(COPY ${casefiles} DESTINATION ${DFTEFE_WORKDIR})
+if(DFTEFE_DATA)
+  string(REPLACE "|" ";" datafiles "${DFTEFE_DATA}")
+  file(COPY ${datafiles} DESTINATION ${DFTEFE_WORKDIR})
+endif()
+
+# a GPU registration runs the same param.json with only the memory space
+# changed, so the case cannot drift from its CPU twin
+if(DFTEFE_MEMORY_SPACE)
+  file(READ ${DFTEFE_WORKDIR}/${DFTEFE_PARAM} params)
+  string(REGEX MATCH "\"memorySpace\": *\"host\"" hostEntry "${params}")
+  if(NOT hostEntry)
+    message(FATAL_ERROR
+            "RunDftefeSystemTest: ${DFTEFE_PARAM} has no \"memorySpace\": "
+            "\"host\" to run on ${DFTEFE_MEMORY_SPACE}")
+  endif()
+  string(REGEX REPLACE "\"memorySpace\": *\"host\""
+         "\"memorySpace\": \"${DFTEFE_MEMORY_SPACE}\"" params "${params}")
+  file(WRITE ${DFTEFE_WORKDIR}/${DFTEFE_PARAM} "${params}")
+endif()
 
 string(REPLACE "|" ";" command "${DFTEFE_CMD}")
 execute_process(COMMAND ${command}

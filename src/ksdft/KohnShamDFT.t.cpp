@@ -171,10 +171,19 @@ namespace dftefe
         return totalDensityInQuad;
       }
 
+      // With atomicOrbitalGuess (one list per atom) the leading vectors of
+      // every space are the atomic orbitals sampled at the classical nodes,
+      // summed over periodic images; the rest stay random, as in dftfe.
       template <typename ValueType, utils::MemorySpace memorySpace>
       void
       generateRandNormDistMultivec(
-        linearAlgebra::MultiVector<ValueType, memorySpace> &multiVectorGuess)
+        linearAlgebra::MultiVector<ValueType, memorySpace> &multiVectorGuess,
+        const basis::BasisManager<ValueType, memorySpace> & basisManager,
+        const std::vector<utils::Point> &                   atomCoordinates,
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess,
+        std::shared_ptr<const basis::PeriodicImageAtomGenerator>
+          imageAtomGenerator)
       {
         utils::MemoryStorage<ValueType, memorySpaceHost> multiVectorGuessHost(
           multiVectorGuess.localSize() * multiVectorGuess.numVectors(),
@@ -236,6 +245,84 @@ namespace dftefe
         //     }
         //   }
         // }
+
+        if (!atomicOrbitalGuess.empty())
+          {
+            const linearAlgebra::MultiVectorProductSpace<ValueType, memorySpace>
+              &productSpaceGuess = dynamic_cast<
+                const linearAlgebra::MultiVectorProductSpace<ValueType,
+                                                             memorySpace> &>(
+                multiVectorGuess);
+            const size_type numVectors = multiVectorGuess.numVectors();
+            const size_type numVectorsPerSpace =
+              productSpaceGuess.numVectorsPerSpace();
+
+            // the enrichment dofs (range 1 of an EFE basis) keep a zero
+            // coefficient, so the orbital is carried by the classical part
+            size_type numClassicalNodes = 0;
+            for (size_type i = 0; i < multiVectorGuess.locallyOwnedSize(); i++)
+              if (basisManager
+                    .inLocallyOwnedRanges(basisManager.localToGlobalIndex(i))
+                    .second == 0)
+                numClassicalNodes++;
+            std::vector<size_type>    classicalLocalIds(numClassicalNodes);
+            std::vector<utils::Point> classicalNodes(numClassicalNodes,
+                                                     utils::Point(3, 0.0));
+            size_type                 iNode = 0;
+            for (size_type i = 0; i < multiVectorGuess.locallyOwnedSize(); i++)
+              if (basisManager
+                    .inLocallyOwnedRanges(basisManager.localToGlobalIndex(i))
+                    .second == 0)
+                {
+                  classicalLocalIds[iNode] = i;
+                  basisManager.getBasisCenters(i, classicalNodes[iNode]);
+                  iNode++;
+                }
+
+            size_type maxOrbitalsPerAtom = 0;
+            for (const auto &orbitals : atomicOrbitalGuess)
+              maxOrbitalsPerAtom =
+                std::max(maxOrbitalsPerAtom, orbitals.size());
+
+            // orbital by orbital across the atoms, so a short vector count
+            // drops the highest orbitals of every atom alike
+            size_type iVector = 0;
+            for (size_type iOrbital = 0; iOrbital < maxOrbitalsPerAtom;
+                 iOrbital++)
+              for (size_type iAtom = 0; iAtom < atomCoordinates.size(); iAtom++)
+                {
+                  if (iOrbital >= atomicOrbitalGuess[iAtom].size() ||
+                      iVector >= numVectorsPerSpace)
+                    continue;
+                  std::vector<double> orbitalValues(
+                    atomicOrbitalGuess[iAtom][iOrbital]->getValue(
+                      classicalNodes, atomCoordinates[iAtom]));
+                  if (imageAtomGenerator != nullptr)
+                    for (const size_type imageId :
+                         imageAtomGenerator->getImageIdsForMaster(iAtom))
+                      {
+                        const std::vector<double> imageValues =
+                          atomicOrbitalGuess[iAtom][iOrbital]->getValue(
+                            classicalNodes,
+                            imageAtomGenerator->getImagePositions()[imageId]);
+                        for (size_type j = 0; j < numClassicalNodes; j++)
+                          orbitalValues[j] += imageValues[j];
+                      }
+                  for (size_type j = 0; j < multiVectorGuess.locallyOwnedSize();
+                       j++)
+                    for (size_type s = 0; s < numVectors / numVectorsPerSpace;
+                         s++)
+                      temp[j * numVectors + s * numVectorsPerSpace + iVector] =
+                        (ValueType)0.0;
+                  for (size_type j = 0; j < numClassicalNodes; j++)
+                    for (size_type s = 0; s < numVectors / numVectorsPerSpace;
+                         s++)
+                      temp[classicalLocalIds[j] * numVectors +
+                           s * numVectorsPerSpace + iVector] =
+                        (ValueType)orbitalValues[j];
+                  iVector++;
+                }
+          }
 
         utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>
           memoryTransfer;
@@ -438,10 +525,14 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization)
+                                       dim> &kPointSymmetrization,
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
+      , d_numSCFIter(0)
+      , d_SCFResidualNorm(0.0)
       , d_MContext(MContext)
       , d_MInvContext(MInvContext)
       , d_mpiCommDomain(
@@ -540,7 +631,12 @@ namespace dftefe
               numWantedEigenvalues,
               (ValueTypeWaveFunctionCoeff)0.0);
 
-          KohnShamDFTInternal::generateRandNormDistMultivec(*wfnPtr);
+          KohnShamDFTInternal::generateRandNormDistMultivec(
+            *wfnPtr,
+            *feBMWaveFn.at(kPoint.first),
+            atomCoordinates,
+            atomicOrbitalGuess,
+            imageAtomGenerator);
           wfnPtr->updateGhostValues();
           feBMWaveFn.at(kPoint.first)
             ->getConstraints()
@@ -1042,10 +1138,14 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization)
+                                       dim> &kPointSymmetrization,
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
+      , d_numSCFIter(0)
+      , d_SCFResidualNorm(0.0)
       , d_MContext(MContext)
       , d_MInvContext(MInvContext)
       , d_mpiCommDomain(
@@ -1139,7 +1239,12 @@ namespace dftefe
               numWantedEigenvalues,
               (ValueTypeWaveFunctionCoeff)0.0);
 
-          KohnShamDFTInternal::generateRandNormDistMultivec(*wfnPtr);
+          KohnShamDFTInternal::generateRandNormDistMultivec(
+            *wfnPtr,
+            *feBMWaveFn.at(kPoint.first),
+            atomCoordinates,
+            atomicOrbitalGuess,
+            imageAtomGenerator);
           wfnPtr->updateGhostValues();
           feBMWaveFn.at(kPoint.first)
             ->getConstraints()
@@ -1644,12 +1749,16 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization)
+                                       dim> &kPointSymmetrization,
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       // , d_densityInQuadValues(electronChargeDensityInput)
       // , d_densityResidualQuadValues(electronChargeDensityInput)
       , d_numMaxSCFIter(maxSCFIter)
+      , d_numSCFIter(0)
+      , d_SCFResidualNorm(0.0)
       , d_MContext(MContext)
       , d_MInvContext(MInvContext)
       , d_mpiCommDomain(
@@ -1742,7 +1851,12 @@ namespace dftefe
               numWantedEigenvalues,
               (ValueTypeWaveFunctionCoeff)0.0);
 
-          KohnShamDFTInternal::generateRandNormDistMultivec(*wfnPtr);
+          KohnShamDFTInternal::generateRandNormDistMultivec(
+            *wfnPtr,
+            *feBMWaveFn.at(kPoint.first),
+            atomCoordinates,
+            atomicOrbitalGuess,
+            imageAtomGenerator);
           wfnPtr->updateGhostValues();
           feBMWaveFn.at(kPoint.first)
             ->getConstraints()
@@ -2310,10 +2424,14 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization)
+                                       dim> &kPointSymmetrization,
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
+      , d_numSCFIter(0)
+      , d_SCFResidualNorm(0.0)
       , d_MContext(MContext)
       , d_MInvContext(MInvContext)
       , d_mpiCommDomain(
@@ -2472,7 +2590,12 @@ namespace dftefe
               numWantedEigenvalues,
               (ValueTypeWaveFunctionCoeff)0.0);
 
-          KohnShamDFTInternal::generateRandNormDistMultivec(*wfnPtr);
+          KohnShamDFTInternal::generateRandNormDistMultivec(
+            *wfnPtr,
+            *feBMWaveFn.at(kPoint.first),
+            atomCoordinates,
+            atomicOrbitalGuess,
+            imageAtomGenerator);
           wfnPtr->updateGhostValues();
           feBMWaveFn.at(kPoint.first)
             ->getConstraints()
@@ -2995,10 +3118,14 @@ namespace dftefe
         const KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
                                        ValueTypeWaveFunctionBasis,
                                        memorySpace,
-                                       dim> &kPointSymmetrization)
+                                       dim> &kPointSymmetrization,
+        const std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+          &atomicOrbitalGuess)
       : d_feBMWaveFn(feBMWaveFn)
       , d_evaluateEnergyEverySCF(evaluateEnergyEverySCF)
       , d_numMaxSCFIter(maxSCFIter)
+      , d_numSCFIter(0)
+      , d_SCFResidualNorm(0.0)
       , d_MContext(MContext)
       , d_MInvContext(MInvContext)
       , d_mpiCommDomain(
@@ -3162,7 +3289,12 @@ namespace dftefe
               numWantedEigenvalues,
               (ValueTypeWaveFunctionCoeff)0.0);
 
-          KohnShamDFTInternal::generateRandNormDistMultivec(*wfnPtr);
+          KohnShamDFTInternal::generateRandNormDistMultivec(
+            *wfnPtr,
+            *feBMWaveFn.at(kPoint.first),
+            atomCoordinates,
+            atomicOrbitalGuess,
+            imageAtomGenerator);
           wfnPtr->updateGhostValues();
           feBMWaveFn.at(kPoint.first)
             ->getConstraints()
@@ -4338,6 +4470,8 @@ namespace dftefe
 
           scfIter += 1;
         }
+      d_numSCFIter      = scfIter;
+      d_SCFResidualNorm = norm;
 
       if (d_spinMode == SpinMode::Collinear)
         {

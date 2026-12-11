@@ -1,0 +1,95 @@
+{
+  "_note": "Single Si atom at the origin in a 30 Bohr domain, non periodic, unpolarized, LDA, all electron, classical basis, multipass classical Gram Schmidt on a standard eigenproblem, as Cholesky Gram Schmidt is not stable for the all electron core states, converged SCF on a deliberately coarse mesh with the Chebyshev degree taken from the spectrum: a regression lock, not a physical answer. Geometry (SiAtom.in) and atomic data from test/system.",
+  "Mode": {
+    "dataType": "real",
+    "calculationType": "ae",
+    "spinMode": "Unpolarized",
+    "memorySpace": "host"
+  },
+  "Geometry": {
+    "domainVectors": [
+      [30.0, 0.0, 0.0],
+      [0.0, 30.0, 0.0],
+      [0.0, 0.0, 30.0]
+    ],
+    "periodicX": false,
+    "periodicY": false,
+    "periodicZ": false
+  },
+  "Atoms": {
+    "coordinatesFile": "SiAtom.in",
+    "enrichmentDataDir": ".",
+    "enrichmentData": {
+      "Si": "allelec.Si.json"
+    }
+  },
+  "Mesh": {
+    "feOrderElectrostatics": 3,
+    "feOrderEigenSolve": 3,
+    "radiusAtAtom": 0.0,
+    "meshSizeAtAtom": 1.0,
+    "radiusAroundAtom": 4.0,
+    "meshSizeAroundAtom": 2.0
+  },
+  "Basis": {
+    "basisType": "CFE"
+  },
+  "Electrostatics": {
+    "rc": 0.6,
+    "isNumericalNuclearSolve": false,
+    "isDeltaRhoPoissonSolve": false
+  },
+  "SCF": {
+    "maxSCFIter": 100,
+    "scfDensityResidualNormTolerance": 1e-05,
+    "mixingHistory": 10,
+    "mixingParameter": 0.05,
+    "isAdaptiveAndersonMixingParameter": false,
+    "evaluateEnergyEverySCF": false
+  },
+  "EigenSolver": {
+    "numWantedEigenvalues": 0,
+    "eigenSolveResidualTolerance": 1e-03,
+    "smearingTemperature": 500.0,
+    "fermiEnergyTolerance": 1e-08,
+    "fracOccupancyTolerance": 1e-03,
+    "maxChebyshevFilterPass": 100,
+    "startingWaveFunction": "ATOMIC",
+    "chebyshevPolynomialDegree": 0,
+    "isGHEP": false,
+    "orthoType": "MULTIPASS_CGS"
+  },
+  "XC": {
+    "functional": "LDA-PW"
+  },
+  "Output": {
+    "writeSummary": true
+  },
+  "Quadrature": {
+    "NuclearChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    },
+    "ElectronicChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "KineticHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "ElectrostaticsHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "EXCHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    }
+  }
+}

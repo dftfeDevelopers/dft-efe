@@ -1,0 +1,102 @@
+{
+  "_note": "Cu6 pentagonal pyramid of a Cu13 icosahedron (bond 4.82 Bohr) with one ring atom removed and a ring atom raised 0.3 Bohr to break the mirror left by the vacancy (5 atoms, no symmetry), non periodic, unpolarized, LDA, ONCV pseudopotential, classical basis, converged SCF on a deliberately coarse mesh with the Chebyshev degree taken from the spectrum: a regression lock, not a physical answer. Geometry, pseudopotential and atomic data from test/system.",
+  "Mode": {
+    "dataType": "real",
+    "calculationType": "psp",
+    "spinMode": "Unpolarized",
+    "memorySpace": "host"
+  },
+  "Geometry": {
+    "domainVectors": [
+      [40.0, 0.0, 0.0],
+      [0.0, 40.0, 0.0],
+      [0.0, 0.0, 40.0]
+    ],
+    "periodicX": false,
+    "periodicY": false,
+    "periodicZ": false
+  },
+  "Atoms": {
+    "coordinatesFile": "CuCluster5Vacancy.in",
+    "enrichmentDataDir": ".",
+    "enrichmentData": {
+      "Cu": "pseudodojo.Cu.json"
+    },
+    "pseudopotentialDir": ".",
+    "pseudopotentialData": {
+      "Cu": "Cu.upf"
+    }
+  },
+  "Mesh": {
+    "feOrderElectrostatics": 4,
+    "feOrderEigenSolve": 4,
+    "radiusAtAtom": 0.0,
+    "meshSizeAtAtom": 1000000.0,
+    "radiusAroundAtom": 4.0,
+    "meshSizeAroundAtom": 2.0
+  },
+  "Basis": {
+    "basisType": "CFE"
+  },
+  "Electrostatics": {
+    "rc": 0.6,
+    "isNumericalNuclearSolve": false,
+    "isDeltaRhoPoissonSolve": false
+  },
+  "SCF": {
+    "maxSCFIter": 100,
+    "scfDensityResidualNormTolerance": 1e-05,
+    "mixingHistory": 10,
+    "mixingParameter": 0.05,
+    "isAdaptiveAndersonMixingParameter": false,
+    "evaluateEnergyEverySCF": false
+  },
+  "EigenSolver": {
+    "numWantedEigenvalues": 0,
+    "eigenSolveResidualTolerance": 1e-03,
+    "smearingTemperature": 500.0,
+    "fermiEnergyTolerance": 1e-08,
+    "fracOccupancyTolerance": 1e-03,
+    "maxChebyshevFilterPass": 100,
+    "startingWaveFunction": "ATOMIC",
+    "chebyshevPolynomialDegree": 0
+  },
+  "XC": {
+    "functional": "LDA-PW"
+  },
+  "Output": {
+    "writeSummary": true
+  },
+  "Quadrature": {
+    "NuclearChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    },
+    "ElectronicChargeRhs": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "KineticHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "ElectrostaticsHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "EXCHamiltonian": {
+      "family": "GaussSubdivided",
+      "order1D": 8,
+      "copies": 1
+    },
+    "AtomCenterNonLocalOperator": {
+      "family": "GaussSubdivided",
+      "order1D": 10,
+      "copies": 1
+    }
+  }
+}

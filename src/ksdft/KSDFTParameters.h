@@ -107,6 +107,10 @@ namespace dftefe
       // orthoType is unused then and the reader rejects it.
       bool                                 isGHEP;
       linearAlgebra::OrthogonalizationType orthoType;
+
+      // RANDOM, or ATOMIC to start from the atomic orbitals of the
+      // enrichment data, as dftfe's startingWFCType
+      std::string startingWaveFunction;
     };
 
     /**

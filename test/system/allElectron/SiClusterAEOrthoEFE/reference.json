@@ -1,0 +1,16 @@
+{
+  "numberWaveFunctionDofs": 34343,
+  "numberElectrostaticsDofs": 34298,
+  "numberCells": 1126,
+  "numberQuadraturePoints": 243648,
+  "numberKPoints": 1,
+  "numberSCFIterations": 32,
+  "maxSCFIter": 100,
+  "scfResidualNorm": 9.65667827082297e-06,
+  "scfDensityResidualNormTolerance": 1e-05,
+  "groundStateEnergy": -1441.572517029397,
+  "freeEnergy": -1441.572619059169,
+  "kineticEnergy": 1437.6788832935777,
+  "electrostaticEnergy": -2780.8093258516933,
+  "xcEnergy": -98.4420744712814
+}

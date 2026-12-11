@@ -66,28 +66,37 @@ add_dftefe_unit_test(NAME TestAtomCenterNonLocalOpContextFE
                      DATA src/Cu.upf
                      LABELS unit fast cpu parallel basis)
 
-add_dftefe_unit_test(NAME TestAtomIdsPartitionParallel
-                     SOURCE src/TestAtomIdsPartitionParallel.cpp
-                     LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
-                          dft-efe-linalg dft-efe-atoms
-                     RANKS 6
-                     DATA src/AtomData.in src/smeared_charge.json
-                     LABELS unit fast cpu parallel basis)
+# The partitioners run at two rank counts, as the utils patterns do, so a
+# result that holds for one decomposition only fails at the other.
+foreach(ranks 4 8)
+  add_dftefe_unit_test(NAME TestAtomIdsPartitionParallel
+                       SOURCE src/TestAtomIdsPartitionParallel.cpp
+                       LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
+                            dft-efe-linalg dft-efe-atoms
+                       RANKS ${ranks}
+                       TEST_NAME TestAtomIdsPartitionParallel.mpirun=${ranks}
+                       DATA src/AtomData.in src/smeared_charge.json
+                       LABELS unit fast cpu parallel basis)
 
-# The two partitioner runs are separate tests so that a break in one says
-# whether it is the periodic path or the plain one.
-add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionNonPeriodic
-                     SOURCE src/TestEnrichmentIdsPartitionNonPeriodic.cpp
-                     LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
-                          dft-efe-linalg dft-efe-atoms
-                     RANKS 5
-                     DATA src/pseudodojo.C.json src/AtomData.in
-                     LABELS unit fast cpu parallel basis)
+  # The two partitioner runs are separate tests so that a break in one says
+  # whether it is the periodic path or the plain one.
+  add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionNonPeriodic
+                       SOURCE src/TestEnrichmentIdsPartitionNonPeriodic.cpp
+                       LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
+                            dft-efe-linalg dft-efe-atoms
+                       RANKS ${ranks}
+                       TEST_NAME
+                         TestEnrichmentIdsPartitionNonPeriodic.mpirun=${ranks}
+                       DATA src/pseudodojo.C.json src/AtomData.in
+                       LABELS unit fast cpu parallel basis)
 
-add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionPeriodic
-                     SOURCE src/TestEnrichmentIdsPartitionPeriodic.cpp
-                     LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
-                          dft-efe-linalg dft-efe-atoms
-                     RANKS 5
-                     DATA src/pseudodojo.C.json src/AtomData.in
-                     LABELS unit fast cpu parallel basis)
+  add_dftefe_unit_test(NAME TestEnrichmentIdsPartitionPeriodic
+                       SOURCE src/TestEnrichmentIdsPartitionPeriodic.cpp
+                       LIBS dft-efe-basis dft-efe-utils dft-efe-quadrature
+                            dft-efe-linalg dft-efe-atoms
+                       RANKS ${ranks}
+                       TEST_NAME
+                         TestEnrichmentIdsPartitionPeriodic.mpirun=${ranks}
+                       DATA src/pseudodojo.C.json src/AtomData.in
+                       LABELS unit fast cpu parallel basis)
+endforeach()

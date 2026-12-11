@@ -175,6 +175,13 @@ namespace dftefe
                                            "CHOLESKY_GRAMSCHMIDT"),
                             "EigenSolver/orthoType");
 
+      paramsOut.startingWaveFunction =
+        json.getString("EigenSolver/startingWaveFunction", "RANDOM");
+      utils::throwException(paramsOut.startingWaveFunction == "RANDOM" ||
+                              paramsOut.startingWaveFunction == "ATOMIC",
+                            "\"EigenSolver/startingWaveFunction\" must be "
+                            "RANDOM or ATOMIC.");
+
       // consumed only inside the !isGHEP branches of
       // ChebyshevFilteredEigenSolver, so it would otherwise be ignored
       utils::throwException(

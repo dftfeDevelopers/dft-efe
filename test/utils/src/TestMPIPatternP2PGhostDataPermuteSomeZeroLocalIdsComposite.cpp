@@ -43,7 +43,6 @@
 #include <vector>
 #include <string>
 #include <cstdlib>
-#include <ctime>
 #include <utility>
 
 using size_type = dftefe::size_type;
@@ -56,7 +55,6 @@ using global_size_type = dftefe::global_size_type;
 size_type swapAndPopLast(std::vector<size_type> & v)
 {
     int n = v.size();
-    srand(time(NULL));
     int index = rand() % n;
     int num = v[index];
     std::swap(v[index], v[n - 1]);
@@ -219,6 +217,8 @@ int main()
     // Get the rank of the process
     int rank;
     err  = dftefe::utils::mpi::MPICommRank(dftefe::utils::mpi::MPICommWorld, &rank);
+    // seeded by the rank alone, so a failing draw reproduces
+    std::srand(rank + 1);
 
     size_type nRanges = 2;
     std::vector<size_type> maxNumOwnedIndices = {1000, 50};

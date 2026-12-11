@@ -161,6 +161,19 @@ namespace dftefe
           std::make_shared<const utils::PointChargePotentialFunction>(
             extendedAtomCoordinates, extendedAtomCharges);
 
+      // left empty for a RANDOM start; ATOMIC takes each atom's occupied
+      // orbitals from the enrichment data of its species
+      std::vector<std::vector<std::shared_ptr<atoms::SphericalData>>>
+        atomicOrbitalGuess(0);
+      if (d_eigenSolverParams.startingWaveFunction == "ATOMIC")
+        {
+          atomicOrbitalGuess.resize(atomicSystem.getAtomSymbols().size());
+          for (size_type iAtom = 0; iAtom < atomicOrbitalGuess.size(); iAtom++)
+            atomicOrbitalGuess[iAtom] =
+              atomicSystem.getEnrichmentDataContainer()->getSphericalData(
+                atomicSystem.getAtomSymbols()[iAtom], "orbital");
+        }
+
       // left empty when the run uses no group symmetry, which makes the
       // solver build an ordinary density matrix over the k-points as given
       KPointSymmetrizationInfo<ValueTypeWaveFunctionCoeff,
@@ -240,7 +253,8 @@ namespace dftefe
               d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
-              kPointSymmetrization);
+              kPointSymmetrization,
+              atomicOrbitalGuess);
           return;
         }
 
@@ -297,7 +311,8 @@ namespace dftefe
               d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
-              kPointSymmetrization);
+              kPointSymmetrization,
+              atomicOrbitalGuess);
           return;
         }
 
@@ -354,7 +369,8 @@ namespace dftefe
               d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
-              kPointSymmetrization);
+              kPointSymmetrization,
+              atomicOrbitalGuess);
           return;
         }
 
@@ -411,7 +427,8 @@ namespace dftefe
               d_eigenSolverParams.chebyshevPolynomialDegree,
               MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
               imageAtomGenerator,
-              kPointSymmetrization);
+              kPointSymmetrization,
+              atomicOrbitalGuess);
           return;
         }
 
@@ -461,7 +478,8 @@ namespace dftefe
         d_eigenSolverParams.chebyshevPolynomialDegree,
         MixingDefaults::SPIN_MIXING_ENHANCEMENT_FACTOR,
         imageAtomGenerator,
-        kPointSymmetrization);
+        kPointSymmetrization,
+        atomicOrbitalGuess);
     }
 
     template <typename ValueTypeElectrostaticsCoeff,

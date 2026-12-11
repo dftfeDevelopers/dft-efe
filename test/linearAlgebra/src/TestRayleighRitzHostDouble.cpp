@@ -52,7 +52,6 @@
 
 #include <string>
 #include <cstdlib>
-#include <ctime>
 #include <algorithm>
 #include <random>
 
@@ -216,7 +215,8 @@ int main()
   size_type maxNumGhostIndices = 50;
   size_type numRandomIds = 80;
  
-  std::srand(std::time(nullptr)*(rank+1));
+  // seeded by the rank alone, so a failing draw reproduces
+  std::srand(rank + 1);
   const global_size_type numGlobalIndices = numProcs*numOwnedIndices;
   const global_size_type ownedIndexStart = rank*numOwnedIndices;
   const global_size_type ownedIndexEnd = ownedIndexStart + numOwnedIndices;
@@ -301,7 +301,7 @@ int main()
     // Vector of iterators (to original data) is used to avoid expensive copying,
     // and because std::shuffle (below) cannot be applied to a std::list directly.
 
-    std::shuffle(v.begin(), v.end(), std::mt19937 {std::random_device{}()});
+    std::shuffle(v.begin(), v.end(), std::mt19937 {1});
   }
 
   int err = utils::mpi::MPIAllreduce<Host>(

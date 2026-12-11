@@ -1,0 +1,100 @@
+{
+  "_note": "Si6 pentagonal pyramid of a Si13 icosahedron (bond 4.44 Bohr) with one ring atom removed and a ring atom raised 0.3 Bohr to break the mirror left by the vacancy (5 atoms, no symmetry), non periodic, unpolarized, LDA, all electron, ortho enriched basis, delta rho Poisson route with smeared charge radius 0.7 and no TCIA data, as there is no Si all electron set, multipass classical Gram Schmidt on a standard eigenproblem, as Cholesky Gram Schmidt is not stable for the all electron core states, in a 40 Bohr domain so the enrichment functions stay off the boundary cells; converged SCF on a deliberately coarse mesh with the Chebyshev degree taken from the spectrum: a regression lock, not a physical answer. Geometry and atomic data from test/system.",
+  "Mode": {
+    "dataType": "real",
+    "calculationType": "ae",
+    "spinMode": "Unpolarized",
+    "memorySpace": "host"
+  },
+  "Geometry": {
+    "domainVectors": [
+      [40.0, 0.0, 0.0],
+      [0.0, 40.0, 0.0],
+      [0.0, 0.0, 40.0]
+    ],
+    "periodicX": false,
+    "periodicY": false,
+    "periodicZ": false
+  },
+  "Atoms": {
+    "coordinatesFile": "SiCluster5Vacancy.in",
+    "enrichmentDataDir": ".",
+    "enrichmentData": {
+      "Si": "allelec.Si.json"
+    }
+  },
+  "Mesh": {
+    "feOrderElectrostatics": 3,
+    "feOrderEigenSolve": 3,
+    "radiusAtAtom": 0.0,
+    "meshSizeAtAtom": 2.0,
+    "radiusAroundAtom": 4.0,
+    "meshSizeAroundAtom": 2.0
+  },
+  "Basis": {
+    "basisType": "OrthoEFE"
+  },
+  "Electrostatics": {
+    "rc": 0.7,
+    "isNumericalNuclearSolve": false,
+    "isDeltaRhoPoissonSolve": true
+  },
+  "SCF": {
+    "maxSCFIter": 100,
+    "scfDensityResidualNormTolerance": 1e-05,
+    "mixingHistory": 10,
+    "mixingParameter": 0.05,
+    "isAdaptiveAndersonMixingParameter": false,
+    "evaluateEnergyEverySCF": false
+  },
+  "EigenSolver": {
+    "numWantedEigenvalues": 0,
+    "eigenSolveResidualTolerance": 1e-03,
+    "smearingTemperature": 500.0,
+    "fermiEnergyTolerance": 1e-08,
+    "fracOccupancyTolerance": 1e-03,
+    "maxChebyshevFilterPass": 100,
+    "startingWaveFunction": "ATOMIC",
+    "chebyshevPolynomialDegree": 0,
+    "isGHEP": false,
+    "orthoType": "MULTIPASS_CGS"
+  },
+  "XC": {
+    "functional": "LDA-PW"
+  },
+  "Output": {
+    "writeSummary": true
+  },
+  "Quadrature": {
+    "NuclearChargeRhs": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "ElectronicChargeRhs": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "KineticHamiltonian": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "ElectrostaticsHamiltonian": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    },
+    "EXCHamiltonian": {
+      "family": "Adaptive",
+      "absTolerance": 0.001,
+      "relTolerance": 0.001,
+      "integralThreshold": 0.001
+    }
+  }
+}

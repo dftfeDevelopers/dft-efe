@@ -245,21 +245,36 @@ endfunction()
 
 # add_dftefe_system_test(NAME <name> CASE_DIR <dir> RANKS <n...>
 #                        LABELS <label...> [PARAM <file.json>]
-#                        [SUMMARY <file.json>] [TOLERANCE <ha>])
+#                        [SUMMARY <file.json>] [TOLERANCE <ha>]
+#                        [DATA <file...>] [GPU])
+#
+# GPU registers the case on the device instead: <name>Device.mpirun=<n>,
+# skipped unless ENABLE_GPU, running the staged param.json with
+# Mode/memorySpace rewritten to device. A CPU and a GPU run of one case are
+# two registrations of one param.json, never two copies of it.
+#
+# DATA names files outside the case directory, relative to the calling
+# listfile, staged beside the case's own; so a case can share large data
+# with another test instead of carrying a copy.
 #
 # Registers one ctest entry per rank count, named <name>.mpirun=<n>, each
-# comparing the run's summary against CASE_DIR/reference.mpirun=<n>.json.
-# One reference per rank count is what makes MPI independence structural
-# rather than a separate test, and is dft-fe's convention for the same
-# reason. All of these drive the one dft-efe executable on a parameter
-# file, so nothing here compiles.
+# comparing the run's summary against the one CASE_DIR/reference.json.
+# The answer is a property of the case, not of how it is run: CPU and GPU
+# runs of one case agree to 3e-11 Ha with the same SCF iteration count, so
+# every rank count and both architectures check against the same file.
+# All of these drive the one dft-efe executable on a parameter file, so
+# nothing here compiles.
 function(add_dftefe_system_test)
   set(oneValueArgs NAME CASE_DIR PARAM SUMMARY TOLERANCE)
-  set(multiValueArgs RANKS LABELS)
-  cmake_parse_arguments(S "" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+  set(multiValueArgs RANKS LABELS DATA)
+  cmake_parse_arguments(S "GPU" "${oneValueArgs}" "${multiValueArgs}"
+                        ${ARGN})
 
   if(NOT S_NAME)
     message(FATAL_ERROR "add_dftefe_system_test: NAME is required")
+  endif()
+  if(S_GPU AND NOT ENABLE_GPU)
+    return()
   endif()
   if(NOT S_CASE_DIR)
     message(FATAL_ERROR
@@ -296,6 +311,16 @@ function(add_dftefe_system_test)
             "add_dftefe_system_test(${S_NAME}): no ${S_PARAM} in ${casedir}")
   endif()
 
+  set(datapaths "")
+  foreach(datafile ${S_DATA})
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${datafile})
+      message(FATAL_ERROR
+              "add_dftefe_system_test(${S_NAME}): no DATA file ${datafile}")
+    endif()
+    list(APPEND datapaths ${CMAKE_CURRENT_SOURCE_DIR}/${datafile})
+  endforeach()
+  string(REPLACE ";" "|" datapaths "${datapaths}")
+
   find_package(Python3 QUIET COMPONENTS Interpreter)
   if(NOT Python3_Interpreter_FOUND)
     message(FATAL_ERROR
@@ -316,7 +341,14 @@ function(add_dftefe_system_test)
       continue()
     endif()
 
-    set(testname ${S_NAME}.mpirun=${ranks})
+    set(reference ${casedir}/reference.json)
+    if(S_GPU)
+      set(testname ${S_NAME}Device.mpirun=${ranks})
+      set(memorySpace device)
+    else()
+      set(testname ${S_NAME}.mpirun=${ranks})
+      set(memorySpace "")
+    endif()
 
     if(ranks GREATER 1)
       if(NOT DFTEFE_TEST_MPI_LAUNCHER)
@@ -337,7 +369,10 @@ function(add_dftefe_system_test)
              COMMAND ${CMAKE_COMMAND}
                      "-DDFTEFE_WORKDIR=${CMAKE_CURRENT_BINARY_DIR}/${testname}.dir"
                      "-DDFTEFE_CASE_DIR=${casedir}"
-                     "-DDFTEFE_REFERENCE=${casedir}/reference.mpirun=${ranks}.json"
+                     "-DDFTEFE_DATA=${datapaths}"
+                     "-DDFTEFE_REFERENCE=${reference}"
+                     "-DDFTEFE_MEMORY_SPACE=${memorySpace}"
+                     "-DDFTEFE_PARAM=${S_PARAM}"
                      "-DDFTEFE_SUMMARY=${S_SUMMARY}"
                      "-DDFTEFE_TOLERANCE=${S_TOLERANCE}"
                      "-DDFTEFE_COMPARE=${DFTEFE_SYSTEM_TEST_COMPARE}"
