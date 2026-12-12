@@ -2148,7 +2148,9 @@ namespace dftefe
       quadrature::QuadratureFamily quadFamily =
         quadratureRuleAttributes.getQuadratureFamily();
 
-      if (quadFamily == quadrature::QuadratureFamily::GAUSS_SUBDIVIDED)
+      if (quadFamily == quadrature::QuadratureFamily::GAUSS_SUBDIVIDED ||
+          quadFamily == quadrature::QuadratureFamily::GAUSS ||
+          quadFamily == quadrature::QuadratureFamily::GLL)
         d_quadratureRuleContainer = quadratureRuleContainer;
       else
         utils::throwException<utils::InvalidArgument>(

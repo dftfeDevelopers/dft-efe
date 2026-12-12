@@ -2864,7 +2864,8 @@ namespace dftefe
             feBDEXCHamiltonian,
             d_atomSphericalDataContainerPSP,
             atomSymbolVec,
-            atomCoordinates);
+            atomCoordinates,
+            d_imageAtomGenerator);
       else
         d_hamitonianXC =
           std::make_shared<ExchangeCorrelationFE<ValueTypeWaveFunctionBasis,
@@ -3702,7 +3703,8 @@ namespace dftefe
             feBDEXCHamiltonian,
             d_atomSphericalDataContainerPSP,
             atomSymbolVec,
-            atomCoordinates);
+            atomCoordinates,
+            d_imageAtomGenerator);
       else
         d_hamitonianXC =
           std::make_shared<ExchangeCorrelationFE<ValueTypeWaveFunctionBasis,

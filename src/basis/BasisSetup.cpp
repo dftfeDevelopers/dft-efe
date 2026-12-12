@@ -865,13 +865,10 @@ namespace dftefe
                   utils::MemorySpace::HOST>::CELL_BATCH_SIZE,
                 *linAlgOpContextHost);
 
-              if (attributes.getQuadratureFamily() ==
-                  quadrature::QuadratureFamily::GAUSS_SUBDIVIDED)
-                storage->evaluateBasisData(attributes,
-                                           d_quadratureRuleContainers.at(name),
-                                           storageAttributes);
-              else
-                storage->evaluateBasisData(attributes, storageAttributes);
+              // the shared container, so storages written alike hold one
+              storage->evaluateBasisData(attributes,
+                                         d_quadratureRuleContainers.at(name),
+                                         storageAttributes);
             }
 
           d_cfeElectrostaticsDataStorages[name] = storage;
@@ -944,13 +941,10 @@ namespace dftefe
                 BasisDataStorageDefaults<memorySpace>::CELL_BATCH_SIZE,
                 *linAlgOpContext);
 
-              if (attributes.getQuadratureFamily() ==
-                  quadrature::QuadratureFamily::GAUSS_SUBDIVIDED)
-                storage->evaluateBasisData(attributes,
-                                           d_quadratureRuleContainers.at(name),
-                                           storageAttributes);
-              else
-                storage->evaluateBasisData(attributes, storageAttributes);
+              // the shared container, so storages written alike hold one
+              storage->evaluateBasisData(attributes,
+                                         d_quadratureRuleContainers.at(name),
+                                         storageAttributes);
             }
 
           d_cfeEigenSolveDataStorages[name] = storage;

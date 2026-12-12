@@ -2778,7 +2778,9 @@ namespace dftefe
       if (quadFamily == quadrature::QuadratureFamily::GAUSS_VARIABLE ||
           quadFamily == quadrature::QuadratureFamily::GLL_VARIABLE ||
           quadFamily == quadrature::QuadratureFamily::ADAPTIVE ||
-          quadFamily == quadrature::QuadratureFamily::GAUSS_SUBDIVIDED)
+          quadFamily == quadrature::QuadratureFamily::GAUSS_SUBDIVIDED ||
+          quadFamily == quadrature::QuadratureFamily::GAUSS ||
+          quadFamily == quadrature::QuadratureFamily::GLL)
         d_quadratureRuleContainer = quadratureRuleContainer;
       else
         utils::throwException<utils::InvalidArgument>(

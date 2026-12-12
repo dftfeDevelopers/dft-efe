@@ -39,6 +39,7 @@
 #include <ksdft/HamiltonianSpinBlockCopyKernels.h>
 #include <atoms/AtomSuperpositionFunction.h>
 #include <basis/ReciprocalLattice.h>
+#include <basis/PeriodicImageAtomGenerator.h>
 #include <map>
 #include <utils/Point.h>
 #include <vector>
@@ -81,6 +82,8 @@ namespace dftefe
           &feBasisDataStorage);
 
       // With NLCC. Core correction is added internally before every libxc call.
+      // The core density is superposed over the periodic images as well;
+      // imageAtomGenerator is null without periodicity.
       ExchangeCorrelationFE(
         const std::string             xcType,
         RDM1<ValueType, memorySpace> &rdm1,
@@ -95,7 +98,9 @@ namespace dftefe
         std::shared_ptr<const atoms::AtomSphericalDataContainer>
                                          atomSphericalDataContainerPSP,
         const std::vector<std::string> & atomSymbolVec,
-        const std::vector<utils::Point> &atomCoordinates);
+        const std::vector<utils::Point> &atomCoordinates,
+        std::shared_ptr<const basis::PeriodicImageAtomGenerator>
+          imageAtomGenerator);
 
       ~ExchangeCorrelationFE();
 

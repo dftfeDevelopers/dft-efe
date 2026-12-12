@@ -582,7 +582,8 @@ main()
       basisSetup.getEigenSolveDataStorages("EXCHamiltonian"),
       atomSphericalDataPSP,
       atomicSystem.getAtomSymbols(),
-      atomicSystem.getAtomCoordinates());
+      atomicSystem.getAtomCoordinates(),
+      basisSetup.getImageAtomGenerator());
   else
     hamiltonianXC = std::make_shared<
       ksdft::ExchangeCorrelationFE<double, double, memorySpace, dim>>(

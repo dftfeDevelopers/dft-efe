@@ -84,7 +84,9 @@ namespace dftefe
         std::shared_ptr<const atoms::AtomSphericalDataContainer>
                                          atomSphericalDataContainerPSP,
         const std::vector<std::string> & atomSymbolVec,
-        const std::vector<utils::Point> &atomCoordinates)
+        const std::vector<utils::Point> &atomCoordinates,
+        std::shared_ptr<const basis::PeriodicImageAtomGenerator>
+          imageAtomGenerator)
       : d_currentKPointIndex(0)
       , d_cellBlockSize(cellBlockSize)
       , d_linAlgOpContext(linAlgOpContext)
@@ -99,10 +101,30 @@ namespace dftefe
         quadrature::QuadratureValuesContainer<RealType, memorySpaceHost>>(
         quadRuleContainer, 1, (RealType)0.0);
 
+      // the core density crosses the cell faces, so the masters are followed
+      // by their truncated images, as dftfe's initCoreRho does
+      std::vector<utils::Point> coreCorrectionAtomCoordinates = atomCoordinates;
+      std::vector<std::string>  coreCorrectionAtomSymbolVec   = atomSymbolVec;
+      if (imageAtomGenerator != nullptr)
+        {
+          std::vector<double> coreCorrectionAtomCharges(0);
+          imageAtomGenerator->getExtendedAtomsTrunc(
+            atomCoordinates,
+            coreCorrectionAtomCoordinates,
+            coreCorrectionAtomCharges);
+          const std::vector<size_type> &imageIds =
+            imageAtomGenerator->getImageIdsTrunc();
+          coreCorrectionAtomSymbolVec.resize(atomSymbolVec.size() +
+                                             imageIds.size());
+          for (size_type i = 0; i < imageIds.size(); ++i)
+            coreCorrectionAtomSymbolVec[atomSymbolVec.size() + i] =
+              atomSymbolVec[imageIds[i]];
+        }
+
       const atoms::AtomSuperpositionFunction<memorySpace> rhoCoreCorrection(
         atomSphericalDataContainerPSP,
-        atomSymbolVec,
-        atomCoordinates,
+        coreCorrectionAtomSymbolVec,
+        coreCorrectionAtomCoordinates,
         "nlcc",
         linAlgOpContext.get());
 
@@ -126,8 +148,8 @@ namespace dftefe
         {
           const atoms::AtomSuperpositionFunction<memorySpace> rhoCoreGrad(
             atomSphericalDataContainerPSP,
-            atomSymbolVec,
-            atomCoordinates,
+            coreCorrectionAtomSymbolVec,
+            coreCorrectionAtomCoordinates,
             "nlcc",
             linAlgOpContext.get());
 
