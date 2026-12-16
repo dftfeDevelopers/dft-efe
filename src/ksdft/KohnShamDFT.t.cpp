@@ -297,14 +297,17 @@ namespace dftefe
                   std::vector<double> orbitalValues(
                     atomicOrbitalGuess[iAtom][iOrbital]->getValue(
                       classicalNodes, atomCoordinates[iAtom]));
+                  // the truncated list, as for the enrichment functions as the
+                  // full one is sized for phi_at 
                   if (imageAtomGenerator != nullptr)
                     for (const size_type imageId :
-                         imageAtomGenerator->getImageIdsForMaster(iAtom))
+                         imageAtomGenerator->getImageIdsForMasterTrunc(iAtom))
                       {
                         const std::vector<double> imageValues =
                           atomicOrbitalGuess[iAtom][iOrbital]->getValue(
                             classicalNodes,
-                            imageAtomGenerator->getImagePositions()[imageId]);
+                            imageAtomGenerator
+                              ->getImagePositionsTrunc()[imageId]);
                         for (size_type j = 0; j < numClassicalNodes; j++)
                           orbitalValues[j] += imageValues[j];
                       }
