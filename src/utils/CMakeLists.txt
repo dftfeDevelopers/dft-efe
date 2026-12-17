@@ -166,6 +166,12 @@ IF (ENABLE_GPU)
     get_target_property(mkl_sycl_includes MKL::MKL_SYCL INTERFACE_INCLUDE_DIRECTORIES)
     target_include_directories(dft-efe-utils PUBLIC ${mkl_sycl_includes})
     get_target_property(mkl_sycl_libs MKL::MKL_SYCL INTERFACE_LINK_LIBRARIES)
+    # MKL adds -fsycl-allow-device-image-dependencies (needed only for its
+    # device-side API, which dft-efe does not use). With it, devicelib symbols
+    # (cos, pow, __muldc3, ...) are left to be linked across images at run
+    # time, which fails for AOT (spir64_gen) images: "The program was built
+    # for 1 devices" with an empty build log.
+    list(REMOVE_ITEM mkl_sycl_libs "-fsycl-allow-device-image-dependencies")
     target_link_libraries(dft-efe-utils PUBLIC ${mkl_sycl_libs})
     set_target_properties(dft-efe-utils PROPERTIES LINK_FLAGS ${CMAKE_SYCL_FLAGS})
   ENDIF()

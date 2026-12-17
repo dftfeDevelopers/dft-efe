@@ -86,7 +86,7 @@ endif()
 
 
 # Build the test suite
-option(BUILD_TESTS "Build the test suite" OFF)
+option(BUILD_TESTS "Build the test suite" ON)
 if(BUILD_TESTS)
 	enable_testing()
 	add_subdirectory(test)

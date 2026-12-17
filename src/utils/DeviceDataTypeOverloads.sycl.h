@@ -194,16 +194,18 @@ namespace dftefe
       return fabs(a);
     }
 
+    // std::abs on std::complex lowers to the C library's cabs/cabsf, which
+    // has no device image under SYCL AOT; use sycl::hypot instead.
     inline double
     abs(std::complex<double> a)
     {
-      return std::abs(a);
+      return sycl::hypot(a.real(), a.imag());
     }
 
     inline float
     abs(std::complex<float> a)
     {
-      return std::abs(a);
+      return sycl::hypot(a.real(), a.imag());
     }
 
     //

@@ -4,3 +4,6 @@
 HXGPUSeconds AllElectron nvidia: 1.93251
 HXGPUSeconds PSPUnpolarized nvidia: 3.21052
 HXGPUSeconds PSPPolarized nvidia: 6.32547
+HXGPUSeconds AllElectron intel: 3.92479
+HXGPUSeconds PSPUnpolarized intel: 5.14677
+HXGPUSeconds PSPPolarized intel: 10.6213

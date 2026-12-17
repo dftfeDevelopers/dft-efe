@@ -227,7 +227,7 @@ namespace dftefe
                      CGLinearSolverInternal::toStringWithPrecision(rNorm[i] /
                                                                      bNorm[i],
                                                                    precision);
-              msg += "For Vector Component No: " + i;
+              msg += " For Vector Component No: " + std::to_string(i);
             }
 
           if (std::all_of(convergeFlag.begin(),

@@ -4,13 +4,13 @@
   "numberCells": 27,
   "numberQuadraturePoints": 13824,
   "numberKPoints": 2,
-  "numberSCFIterations": 24,
+  "numberSCFIterations": 26,
   "maxSCFIter": 100,
-  "scfResidualNorm": 8.102436085043984e-07,
+  "scfResidualNorm": 2.23449018309228e-07,
   "scfDensityResidualNormTolerance": 1e-06,
-  "groundStateEnergy": -238.80666900864924,
-  "freeEnergy": -238.80839582834196,
-  "kineticEnergy": 106.44177255501407,
-  "electrostaticEnergy": -315.9985499872954,
-  "xcEnergy": -29.249891576367887
+  "groundStateEnergy": -242.87450951683337,
+  "freeEnergy": -242.87620037944845,
+  "kineticEnergy": 107.212894479862,
+  "electrostaticEnergy": -316.6297770706785,
+  "xcEnergy": -33.45762692601689
 }
