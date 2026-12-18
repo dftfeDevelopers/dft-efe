@@ -147,7 +147,20 @@ namespace dftefe
 
       utils::deviceSetValue(q, 0.0, numPoints);
 
-      const size_type E         = this->d_numEnrichmentFuncTotal;
+      // launch only the spherical functions reaching these points; see
+      // AtomSuperpositionFunction::sphericalDataIdsReachingBox
+      std::vector<double> boxLo, boxHi;
+      this->pointsBoundingBoxInMemorySpace(numPoints, t, boxLo, boxHi);
+      // bTimesVSmear carries the smeared charge b as a factor, zero beyond
+      // the smeared charge radius of every atom
+      if (d_atomicType == AtomSevereFuncType::Atomic::bTimesVSmear &&
+          !this->isAnyAtomWithinDistanceOfBox(boxLo,
+                                              boxHi,
+                                              d_smearedChargeRadius))
+        return;
+      const std::vector<size_type> sphericalDataIds =
+        this->sphericalDataIdsReachingBox(boxLo, boxHi);
+
       const size_type blockSize = utils::DEVICE_BLOCK_SIZE;
       const size_type grid      = (numPoints + blockSize - 1) / blockSize;
 
@@ -174,7 +187,7 @@ namespace dftefe
                           rhoStorage.data(),
                           1.0 / (Clm(0, 0) * Dm(0) * Qm(0, 0)));
 
-          for (size_type e = 0; e < E; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               this->d_sphericalDataVecAll[e]->getValueDevice(
                 numPoints,
@@ -263,7 +276,7 @@ namespace dftefe
                                                             t,
                                                             vextStorage.data());
 
-          for (size_type e = 0; e < E; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               this->d_sphericalDataVecAll[e]->getValueDevice(
                 numPoints,

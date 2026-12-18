@@ -24,6 +24,9 @@
  */
 
 #include <cmath>
+#include <limits>
+#include <algorithm>
+#include <atoms/SphericalDataNumerical.h>
 
 namespace dftefe
 {
@@ -55,6 +58,17 @@ namespace dftefe
             {
               d_sphericalDataVecAll.push_back(enrichmentObjId);
               d_enrichmentToAtomId.push_back(atomId);
+              // only the numerical data is known to vanish past
+              // cutoff + cutoff/smoothness (its getValue tests exactly that);
+              // anything else is never culled
+              const SphericalDataNumerical *numerical =
+                dynamic_cast<const SphericalDataNumerical *>(
+                  enrichmentObjId.get());
+              d_sphericalDataReach.push_back(
+                numerical != nullptr ?
+                  numerical->getCutoff() +
+                    numerical->getCutoff() / numerical->getSmoothness() :
+                  std::numeric_limits<double>::infinity());
               for (size_type iDim = 0; iDim < d_dim; iDim++)
                 originsFlat.push_back(d_atomCoordinatesVec[atomId][iDim]);
               d_numEnrichmentFuncTotal++;
@@ -81,6 +95,104 @@ namespace dftefe
 
     template <utils::MemorySpace memorySpace>
     void
+    AtomSuperpositionFunction<memorySpace>::pointsBoundingBox(
+      const size_type      numPoints,
+      const size_type      dim,
+      const double *       tHost,
+      std::vector<double> &lo,
+      std::vector<double> &hi)
+    {
+      lo.assign(dim, std::numeric_limits<double>::max());
+      hi.assign(dim, -std::numeric_limits<double>::max());
+      for (size_type iPoint = 0; iPoint < numPoints; ++iPoint)
+        for (size_type iDim = 0; iDim < dim; ++iDim)
+          {
+            const double x = tHost[iPoint * dim + iDim];
+            lo[iDim]       = std::min(lo[iDim], x);
+            hi[iDim]       = std::max(hi[iDim], x);
+          }
+    }
+
+    template <utils::MemorySpace memorySpace>
+    void
+    AtomSuperpositionFunction<memorySpace>::pointsBoundingBoxInMemorySpace(
+      const size_type      numPoints,
+      const double *       t,
+      std::vector<double> &lo,
+      std::vector<double> &hi) const
+    {
+#ifdef DFTEFE_WITH_DEVICE
+      if constexpr (memorySpace == utils::MemorySpace::DEVICE)
+        {
+          pointsBoundingBoxDevice(numPoints, t, lo, hi);
+          return;
+        }
+#endif
+      pointsBoundingBox(numPoints, d_dim, t, lo, hi);
+    }
+
+    template <utils::MemorySpace memorySpace>
+    double
+    AtomSuperpositionFunction<memorySpace>::distanceToBox(
+      const utils::Point &       x,
+      const std::vector<double> &lo,
+      const std::vector<double> &hi)
+    {
+      double distSq = 0.0;
+      for (size_type iDim = 0; iDim < lo.size(); ++iDim)
+        {
+          const double d =
+            std::max(0.0, std::max(lo[iDim] - x[iDim], x[iDim] - hi[iDim]));
+          distSq += d * d;
+        }
+      return std::sqrt(distSq);
+    }
+
+    template <utils::MemorySpace memorySpace>
+    std::vector<size_type>
+    AtomSuperpositionFunction<memorySpace>::sphericalDataIdsReachingBox(
+      const std::vector<double> &lo,
+      const std::vector<double> &hi) const
+    {
+      std::vector<size_type> ids;
+      // an empty box (no points) reaches nothing
+      if (lo.empty() || lo[0] > hi[0])
+        return ids;
+      ids.reserve(d_numEnrichmentFuncTotal);
+      // one distance per atom, shared by all its spherical functions
+      std::vector<double> atomDistance(d_numAtoms, -1.0);
+      for (size_type e = 0; e < d_numEnrichmentFuncTotal; ++e)
+        {
+          const size_type atomId = d_enrichmentToAtomId[e];
+          if (atomDistance[atomId] < 0.0)
+            atomDistance[atomId] =
+              distanceToBox(d_atomCoordinatesVec[atomId], lo, hi);
+          // the slack only ever keeps an extra function, never drops one
+          // that getValue's own "r <= reach" test would let through
+          if (atomDistance[atomId] <=
+              d_sphericalDataReach[e] * (1.0 + 1e-12) + 1e-12)
+            ids.push_back(e);
+        }
+      return ids;
+    }
+
+    template <utils::MemorySpace memorySpace>
+    bool
+    AtomSuperpositionFunction<memorySpace>::isAnyAtomWithinDistanceOfBox(
+      const std::vector<double> &lo,
+      const std::vector<double> &hi,
+      const double               distance) const
+    {
+      if (lo.empty() || lo[0] > hi[0])
+        return false;
+      for (const utils::Point &x : d_atomCoordinatesVec)
+        if (distanceToBox(x, lo, hi) <= distance * (1.0 + 1e-12) + 1e-12)
+          return true;
+      return false;
+    }
+
+    template <utils::MemorySpace memorySpace>
+    void
     AtomSuperpositionFunction<memorySpace>::evalHost(
       size_type                       numPoints,
       const AtomSuperpositionFuncType atomSupType,
@@ -100,11 +212,16 @@ namespace dftefe
         for (size_type iDim = 0; iDim < d_dim; ++iDim)
           points[iPoint][iDim] = t[iPoint * d_dim + iDim];
 
+      std::vector<double> boxLo, boxHi;
+      pointsBoundingBox(numPoints, d_dim, t, boxLo, boxHi);
+      const std::vector<size_type> sphericalDataIds =
+        sphericalDataIdsReachingBox(boxLo, boxHi);
+
       if (atomSupType == AtomSuperpositionFuncType::Identity)
         {
           for (size_type iPoint = 0; iPoint < numPoints; ++iPoint)
             q[iPoint] = 0.0;
-          for (size_type e = 0; e < d_numEnrichmentFuncTotal; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               const size_type atomId = d_enrichmentToAtomId[e];
               const double wt = atomWeights.empty() ? 1.0 : atomWeights[atomId];
@@ -121,7 +238,7 @@ namespace dftefe
         {
           for (size_type iPoint = 0; iPoint < numPoints; ++iPoint)
             q[iPoint] = 0.0;
-          for (size_type e = 0; e < d_numEnrichmentFuncTotal; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               utils::Point origin(
                 d_atomCoordinatesVec[d_enrichmentToAtomId[e]]);
@@ -137,7 +254,7 @@ namespace dftefe
         {
           for (size_type iPoint = 0; iPoint < numPoints; ++iPoint)
             q[iPoint] = 0.0;
-          for (size_type e = 0; e < d_numEnrichmentFuncTotal; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               utils::Point origin(
                 d_atomCoordinatesVec[d_enrichmentToAtomId[e]]);
@@ -156,7 +273,7 @@ namespace dftefe
           for (size_type iPoint = 0; iPoint < numPoints; ++iPoint)
             for (size_type iDim = 0; iDim < d_dim; ++iDim)
               q[iPoint * d_dim + iDim] = 0.0;
-          for (size_type e = 0; e < d_numEnrichmentFuncTotal; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               const size_type atomId = d_enrichmentToAtomId[e];
               const double wt = atomWeights.empty() ? 1.0 : atomWeights[atomId];

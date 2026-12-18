@@ -104,6 +104,7 @@ namespace dftefe
       double                                            d_constant;
       bool                                              d_isComposite;
       AtomSevereFuncType::Atomic                        d_atomicType;
+      double                                            d_smearedChargeRadius;
       std::shared_ptr<utils::ScalarSpatialFunctionReal> d_b;
       std::shared_ptr<utils::ScalarSpatialFunctionReal> d_vext;
       std::shared_ptr<AtomSuperpositionFunction<memorySpace>> d_rho;

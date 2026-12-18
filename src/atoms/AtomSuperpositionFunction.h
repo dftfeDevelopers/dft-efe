@@ -112,7 +112,69 @@ namespace dftefe
                  const double *                  t,
                  double *                        q,
                  const std::vector<double> &     atomWeights = {}) const;
+
+      /**
+       * @brief Bounding box of points held on the device: a grid-stride
+       * kernel leaves one partial box per thread, and only those partials
+       * come back to the host to be combined.
+       */
+      void
+      pointsBoundingBoxDevice(const size_type      numPoints,
+                              const double *       t,
+                              std::vector<double> &lo,
+                              std::vector<double> &hi) const;
 #endif
+
+      /**
+       * @brief Axis-aligned bounding box of @p numPoints points stored flat
+       * (x0,y0,z0,x1,...) in host memory.
+       */
+      static void
+      pointsBoundingBox(const size_type      numPoints,
+                        const size_type      dim,
+                        const double *       tHost,
+                        std::vector<double> &lo,
+                        std::vector<double> &hi);
+
+      /**
+       * @brief Bounding box of points held in this class's memory space,
+       * copying them to the host first when they live on the device.
+       */
+      void
+      pointsBoundingBoxInMemorySpace(const size_type      numPoints,
+                                     const double *       t,
+                                     std::vector<double> &lo,
+                                     std::vector<double> &hi) const;
+
+      /**
+       * @brief Euclidean distance from @p x to the box [lo, hi]; zero inside.
+       */
+      static double
+      distanceToBox(const utils::Point &       x,
+                    const std::vector<double> &lo,
+                    const std::vector<double> &hi);
+
+      /**
+       * @brief Ids (into d_sphericalDataVecAll) of the spherical functions
+       * whose support can reach a point of the box [lo, hi]. Every function
+       * left out is exactly zero throughout the box, so summing over the
+       * returned ids alone changes no value; it only skips the evaluations of
+       * functions centred too far away, which with periodic images are most
+       * of them.
+       */
+      std::vector<size_type>
+      sphericalDataIdsReachingBox(const std::vector<double> &lo,
+                                  const std::vector<double> &hi) const;
+
+      /**
+       * @brief Whether any atom lies within @p distance of the box [lo, hi].
+       * For a factor that vanishes beyond a fixed radius of every atom, a
+       * false answer means the factor is zero throughout the box.
+       */
+      bool
+      isAnyAtomWithinDistanceOfBox(const std::vector<double> &lo,
+                                   const std::vector<double> &hi,
+                                   const double               distance) const;
 
     protected:
       const std::shared_ptr<const AtomSphericalDataContainer>
@@ -126,6 +188,10 @@ namespace dftefe
       std::vector<std::shared_ptr<SphericalData>> d_sphericalDataVecAll;
       std::vector<size_type>                      d_enrichmentToAtomId;
       size_type                                   d_numEnrichmentFuncTotal;
+      // distance from its atom beyond which each spherical function is
+      // exactly zero; infinite for spherical data that publishes no such
+      // cutoff
+      std::vector<double> d_sphericalDataReach;
 
       linearAlgebra::LinAlgOpContext<memorySpace> *d_linAlgOpContext;
       utils::MemoryStorage<double, memorySpace>    d_originsFlat;

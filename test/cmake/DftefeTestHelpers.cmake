@@ -236,10 +236,14 @@ function(add_dftefe_unit_test)
             "one of fast, medium, slow -- the label is the time budget.")
   endif()
 
+  # deal.II is built without TBB and otherwise sizes its thread pool to
+  # every core of the node, which the unbound ranks of a test then fight
+  # over; dft-efe's own main sets the same limit in code
   set_tests_properties(${T_TEST_NAME} PROPERTIES
                        LABELS "${T_LABELS}"
                        PROCESSORS ${T_RANKS}
                        TIMEOUT ${timeout}
+                       ENVIRONMENT "DEAL_II_NUM_THREADS=1"
                        SKIP_REGULAR_EXPRESSION "DFTEFE_TEST_SKIPPED")
 endfunction()
 
@@ -386,6 +390,7 @@ function(add_dftefe_system_test)
                          LABELS "${S_LABELS}"
                          PROCESSORS ${ranks}
                          TIMEOUT ${timeout}
+                         ENVIRONMENT "DEAL_II_NUM_THREADS=1"
                          SKIP_REGULAR_EXPRESSION "DFTEFE_TEST_SKIPPED")
   endforeach()
 endfunction()

@@ -146,6 +146,7 @@ namespace dftefe
       , d_constant(constant)
       , d_isComposite(getIsComposite(type))
       , d_atomicType(getAtomicType(type))
+      , d_smearedChargeRadius(smearedChargeRadius)
     {
       if (d_isComposite)
         {
@@ -194,6 +195,7 @@ namespace dftefe
       , d_constant(constant)
       , d_isComposite(getIsComposite(type))
       , d_atomicType(getAtomicType(type))
+      , d_smearedChargeRadius(smearedChargeRadius)
     {
       if constexpr (std::is_same_v<FuncType, AtomSevereFuncType::Atomic>)
         {
@@ -279,6 +281,19 @@ namespace dftefe
 
       std::fill(q, q + numPoints, 0.0);
 
+      std::vector<double> boxLo, boxHi;
+      AtomSuperpositionFunction<memorySpace>::pointsBoundingBox(
+        numPoints, this->d_dim, t, boxLo, boxHi);
+      // bTimesVSmear carries the smeared charge b as a factor, zero beyond
+      // the smeared charge radius of every atom
+      if (d_atomicType == AtomSevereFuncType::Atomic::bTimesVSmear &&
+          !this->isAnyAtomWithinDistanceOfBox(boxLo,
+                                              boxHi,
+                                              d_smearedChargeRadius))
+        return;
+      const std::vector<size_type> sphericalDataIds =
+        this->sphericalDataIdsReachingBox(boxLo, boxHi);
+
       if (d_atomicType == AtomSevereFuncType::Atomic::bPlusRhoTimesVTotal)
         {
           auto                bVals = (*d_b)(points);
@@ -288,7 +303,7 @@ namespace dftefe
                           t,
                           rhoVals.data(),
                           1.0 / (Clm(0, 0) * Dm(0) * Qm(0, 0)));
-          for (size_type e = 0; e < this->d_numEnrichmentFuncTotal; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               utils::Point origin(
                 this->d_atomCoordinatesVec[this->d_enrichmentToAtomId[e]]);
@@ -336,7 +351,7 @@ namespace dftefe
       else if (d_atomicType == AtomSevereFuncType::Atomic::vExtTimesOrbitalSq)
         {
           auto vextVals = (*d_vext)(points);
-          for (size_type e = 0; e < this->d_numEnrichmentFuncTotal; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               utils::Point origin(
                 this->d_atomCoordinatesVec[this->d_enrichmentToAtomId[e]]);

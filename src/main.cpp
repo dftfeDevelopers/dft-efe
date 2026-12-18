@@ -20,6 +20,7 @@
  ******************************************************************************/
 
 
+#include <deal.II/base/multithread_info.h>
 #include <basis/BasisParameters.h>
 #include <ksdft/KSAttributes.h>
 #include <ksdft/RunKohnShamDFT.h>
@@ -46,6 +47,9 @@ namespace
 int
 main(int argc, char **argv)
 {
+  // one thread per MPI rank inside deal.II, as DFT-FE does: with no TBB
+  // it would otherwise size its pool to every core of the node
+  dealii::MultithreadInfo::set_thread_limit(1);
   using namespace dftefe;
 
   int mpiInitFlag = 0;

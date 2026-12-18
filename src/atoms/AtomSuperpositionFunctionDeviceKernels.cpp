@@ -28,6 +28,9 @@
 #  include <utils/DeviceAPICalls.h>
 #  include <atoms/AtomSuperpositionFunction.h>
 #  include <cmath>
+#  include <limits>
+#  include <algorithm>
+#  include <vector>
 
 namespace dftefe
 {
@@ -58,7 +61,102 @@ namespace dftefe
         const double *  values,
         double *        q);
 
+      // Each thread reduces the points it strides over to one partial box,
+      // written to its own slot (lo then hi, dim values each); no shared
+      // memory or atomics, the partials being combined on the host.
+      DFTEFE_CREATE_KERNEL(
+        void,
+        partialBoundingBoxKernel,
+        {
+          // no comma-separated initialisers: the body is a macro argument
+          double lo[3];
+          double hi[3];
+          for (size_type iDim = 0; iDim < 3; ++iDim)
+            {
+              lo[iDim] = 1e300;
+              hi[iDim] = -1e300;
+            }
+          for (size_type iPoint = globalThreadId; iPoint < numPoints;
+               iPoint += nThreadsPerBlock * nThreadBlock)
+            for (size_type iDim = 0; iDim < dim; ++iDim)
+              {
+                const double x = t[iPoint * dim + iDim];
+                lo[iDim]       = x < lo[iDim] ? x : lo[iDim];
+                hi[iDim]       = x > hi[iDim] ? x : hi[iDim];
+              }
+          for (size_type iDim = 0; iDim < dim; ++iDim)
+            {
+              partial[globalThreadId * 2 * dim + iDim]       = lo[iDim];
+              partial[globalThreadId * 2 * dim + dim + iDim] = hi[iDim];
+            }
+        },
+        const size_type numPoints,
+        const size_type dim,
+        const double *  t,
+        double *        partial);
+
     } // namespace
+
+    template <>
+    void
+    AtomSuperpositionFunction<utils::MemorySpace::HOST>::pointsBoundingBoxDevice(
+      const size_type      numPoints,
+      const double *       t,
+      std::vector<double> &lo,
+      std::vector<double> &hi) const
+    {
+      utils::throwException(
+        false,
+        "AtomSuperpositionFunction<HOST>::pointsBoundingBoxDevice should not "
+        "be called.");
+    }
+
+    template <>
+    void
+    AtomSuperpositionFunction<utils::MemorySpace::DEVICE>::
+      pointsBoundingBoxDevice(const size_type      numPoints,
+                              const double *       t,
+                              std::vector<double> &lo,
+                              std::vector<double> &hi) const
+    {
+      utils::throwException(
+        d_dim <= 3,
+        "AtomSuperpositionFunction::pointsBoundingBoxDevice handles at most "
+        "three dimensions.");
+      lo.assign(d_dim, std::numeric_limits<double>::max());
+      hi.assign(d_dim, -std::numeric_limits<double>::max());
+      if (numPoints == 0)
+        return;
+
+      // a few blocks are plenty: the work is one pass over the points, and
+      // the partials copied back grow with the thread count
+      const size_type blockSize = utils::DEVICE_BLOCK_SIZE;
+      const size_type grid =
+        std::min<size_type>((numPoints + blockSize - 1) / blockSize, 4);
+      const size_type nThreads = grid * blockSize;
+
+      utils::MemoryStorage<double, utils::MemorySpace::DEVICE> partialDevice(
+        nThreads * 2 * d_dim);
+      DFTEFE_LAUNCH_KERNEL(partialBoundingBoxKernel,
+                           grid,
+                           blockSize,
+                           0,
+                           numPoints,
+                           d_dim,
+                           t,
+                           partialDevice.data());
+
+      std::vector<double> partialHost(nThreads * 2 * d_dim);
+      partialDevice.copyTo(partialHost);
+      for (size_type iThread = 0; iThread < nThreads; ++iThread)
+        for (size_type iDim = 0; iDim < d_dim; ++iDim)
+          {
+            lo[iDim] = std::min(lo[iDim],
+                                partialHost[iThread * 2 * d_dim + iDim]);
+            hi[iDim] = std::max(
+              hi[iDim], partialHost[iThread * 2 * d_dim + d_dim + iDim]);
+          }
+    }
 
     template <>
     void
@@ -94,10 +192,17 @@ namespace dftefe
         d_linAlgOpContext != nullptr,
         "AtomSuperpositionFunction::evalDevice requires a non-null LinAlgOpContext.");
 
-      const size_type E         = d_numEnrichmentFuncTotal;
       const size_type blockSize = utils::DEVICE_BLOCK_SIZE;
 
       utils::MemoryStorage<double, utils::MemorySpace::DEVICE> d_values;
+
+      // Only the spherical functions that reach the points' bounding box are
+      // launched; the rest are zero at every one of these points. With
+      // periodic images that drops most of the per-function launches.
+      std::vector<double> boxLo, boxHi;
+      pointsBoundingBoxInMemorySpace(numPoints, t, boxLo, boxHi);
+      const std::vector<size_type> sphericalDataIds =
+        sphericalDataIdsReachingBox(boxLo, boxHi);
 
       if (atomSupType == AtomSuperpositionFuncType::Identity ||
           atomSupType == AtomSuperpositionFuncType::IdentitySq)
@@ -113,7 +218,7 @@ namespace dftefe
           utils::deviceSetValue(q, 0.0, numPoints);
 
           const std::vector<size_type> pointsPerEnrich(1, numPoints);
-          for (size_type e = 0; e < E; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               const double wt =
                 (atomWeights.empty() ||
@@ -154,7 +259,7 @@ namespace dftefe
           utils::deviceSetValue(q, 0.0, numPoints);
 
           const std::vector<size_type> pointsPerEnrich(1, numPoints);
-          for (size_type e = 0; e < E; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               const std::vector<std::shared_ptr<atoms::SphericalData>>
                 singleVec = {d_sphericalDataVecAll[e]};
@@ -190,7 +295,7 @@ namespace dftefe
           utils::deviceSetValue(q, 0.0, numElements);
 
           const std::vector<size_type> pointsPerEnrich(1, numPoints);
-          for (size_type e = 0; e < E; ++e)
+          for (const size_type e : sphericalDataIds)
             {
               const double wt = atomWeights.empty() ?
                                   1.0 :

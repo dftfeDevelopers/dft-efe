@@ -29,6 +29,10 @@
 #include <ksdft/FractionalOccupancyFunction.h>
 #include <linearAlgebra/BisectionSolver.h>
 #include <iomanip>
+#include <limits>
+#include <algorithm>
+#include <cmath>
+#include <atoms/SphericalDataNumerical.h>
 
 namespace dftefe
 {
@@ -279,6 +283,42 @@ namespace dftefe
                   iNode++;
                 }
 
+            // Bounding box of this rank's nodes: an orbital centred farther
+            // from it than its reach is zero at every one of them, so it is
+            // not evaluated. Most of the master/image centres are skipped
+            // this way, the core orbitals reaching only a bohr or two.
+            std::vector<double> nodeBoxLo(3, std::numeric_limits<double>::max());
+            std::vector<double> nodeBoxHi(3,
+                                          -std::numeric_limits<double>::max());
+            for (const utils::Point &node : classicalNodes)
+              for (size_type iDim = 0; iDim < 3; iDim++)
+                {
+                  nodeBoxLo[iDim] = std::min(nodeBoxLo[iDim], node[iDim]);
+                  nodeBoxHi[iDim] = std::max(nodeBoxHi[iDim], node[iDim]);
+                }
+            auto reaches = [&](const std::shared_ptr<atoms::SphericalData> &f,
+                               const utils::Point &centre) {
+              if (numClassicalNodes == 0)
+                return false;
+              const atoms::SphericalDataNumerical *numerical =
+                dynamic_cast<const atoms::SphericalDataNumerical *>(f.get());
+              if (numerical == nullptr)
+                return true;
+              const double reach =
+                numerical->getCutoff() +
+                numerical->getCutoff() / numerical->getSmoothness();
+              double distSq = 0.0;
+              for (size_type iDim = 0; iDim < 3; iDim++)
+                {
+                  const double d =
+                    std::max(0.0,
+                             std::max(nodeBoxLo[iDim] - centre[iDim],
+                                      centre[iDim] - nodeBoxHi[iDim]));
+                  distSq += d * d;
+                }
+              return std::sqrt(distSq) <= reach * (1.0 + 1e-12) + 1e-12;
+            };
+
             size_type maxOrbitalsPerAtom = 0;
             for (const auto &orbitals : atomicOrbitalGuess)
               maxOrbitalsPerAtom =
@@ -294,15 +334,22 @@ namespace dftefe
                   if (iOrbital >= atomicOrbitalGuess[iAtom].size() ||
                       iVector >= numVectorsPerSpace)
                     continue;
-                  std::vector<double> orbitalValues(
-                    atomicOrbitalGuess[iAtom][iOrbital]->getValue(
-                      classicalNodes, atomCoordinates[iAtom]));
+                  std::vector<double> orbitalValues(numClassicalNodes, 0.0);
+                  if (reaches(atomicOrbitalGuess[iAtom][iOrbital],
+                              atomCoordinates[iAtom]))
+                    orbitalValues =
+                      atomicOrbitalGuess[iAtom][iOrbital]->getValue(
+                        classicalNodes, atomCoordinates[iAtom]);
                   // the truncated list, as for the enrichment functions as the
                   // full one is sized for phi_at 
                   if (imageAtomGenerator != nullptr)
                     for (const size_type imageId :
                          imageAtomGenerator->getImageIdsForMasterTrunc(iAtom))
                       {
+                        if (!reaches(atomicOrbitalGuess[iAtom][iOrbital],
+                                     imageAtomGenerator
+                                       ->getImagePositionsTrunc()[imageId]))
+                          continue;
                         const std::vector<double> imageValues =
                           atomicOrbitalGuess[iAtom][iOrbital]->getValue(
                             classicalNodes,
