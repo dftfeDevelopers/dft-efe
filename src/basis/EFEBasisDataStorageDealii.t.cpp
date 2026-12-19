@@ -42,6 +42,7 @@
 #include <quadrature/QuadratureRule.h>
 #include <quadrature/QuadratureRuleContainer.h>
 #include <utility>
+#include <map>
 #include <basis/AtomIdsPartition.h>
 #include <atoms/AtomSphericalDataContainer.h>
 #include <basis/EnrichmentIdsPartition.h>
@@ -1481,6 +1482,21 @@ namespace dftefe
                               std::shared_ptr<dealii::FEValues<dim>>>>
           uniqueQuadFEValues;
 
+        // only a rule shared by several cells keeps its FEValues
+        std::map<std::vector<double>, size_type> numCellsWithQuadRule;
+        if (isFast)
+          for (size_type iCell = 0; iCell < numLocallyOwnedCells; iCell++)
+            {
+              std::vector<double> quadKey = utils::flatten(
+                quadratureRuleContainer->getCellParametricPoints(iCell));
+              const std::vector<double> &quadWeights =
+                quadratureRuleContainer->getCellQuadratureWeights(iCell);
+              quadKey.insert(quadKey.end(),
+                             quadWeights.begin(),
+                             quadWeights.end());
+              numCellsWithQuadRule[quadKey]++;
+            }
+
         size_type cumulativeQuadPointsxnDofs = 0;
         // the split storages need their own running offsets
         size_type cumulativeQuadPointsxnClassDofs  = 0;
@@ -1562,14 +1578,16 @@ namespace dftefe
             // cache hit; reinit() itself is cheap.
             std::unique_ptr<dealii::FEValues<dim>> freshFEValues;
             dealii::FEValues<dim> *                dealiiFEValuesPtr = nullptr;
+            std::vector<double> quadKey;
             if (isFast)
               {
-                std::vector<double> quadKey =
-                  utils::flatten(cellParametricQuadPoints);
+                quadKey = utils::flatten(cellParametricQuadPoints);
                 quadKey.insert(quadKey.end(),
                                quadWeights.begin(),
                                quadWeights.end());
-
+              }
+            if (isFast && numCellsWithQuadRule[quadKey] > 1)
+              {
                 std::shared_ptr<dealii::FEValues<dim>> matchedFEValues;
                 for (const auto &entry : uniqueQuadFEValues)
                   if (entry.first == quadKey)

@@ -45,6 +45,7 @@
 #include <basis/Defaults.h>
 #include <utils/Exceptions.h>
 #include <utils/MPIWrapper.h>
+#include <utils/Timer.h>
 #include <utils/ConditionalOStream.h>
 #include <utils/ScalarZeroFunctionReal.h>
 #include <iostream>
@@ -515,6 +516,8 @@ namespace dftefe
               const quadrature::QuadratureRuleAttributes attributes(
                 quadrature::QuadratureFamily::ADAPTIVE, false);
 
+              utils::Timer timerAdaptive(comm);
+              timerAdaptive.start();
               d_quadratureRuleContainers[name] =
                 std::make_shared<const quadrature::QuadratureRuleContainer>(
                   quadrature::FuncEvalTag<memorySpace>{},
@@ -527,6 +530,9 @@ namespace dftefe
                   absoluteTolerances,
                   relativeTolerances,
                   integralThresholds);
+              timerAdaptive.stop();
+              rootCout << "BasisSetup timing: adaptive quadrature " << name << ":";
+              timerAdaptive.printLastLapWallTimeData(rootCout);
               continue;
             }
 
@@ -659,6 +665,8 @@ namespace dftefe
         }
 
 
+      utils::Timer timerCfeDofs(comm);
+      timerCfeDofs.start();
       d_cfeElectrostaticsDofHandler =
         std::make_shared<CFEBasisDofHandlerDealii<ValueTypeElectrostaticsCoeff,
                                                   utils::MemorySpace::HOST,
@@ -668,10 +676,13 @@ namespace dftefe
       d_cfeEigenSolveDofHandler = std::make_shared<
         CFEBasisDofHandlerDealii<ValueTypeWaveFunctionCoeff, memorySpace, dim>>(
         d_triangulation, meshParams.feOrderEigenSolve, comm);
+      timerCfeDofs.stop();
+      rootCout << "BasisSetup timing: classical dof handlers:";
+      timerCfeDofs.printLastLapWallTimeData(rootCout);
 
-      rootCout << "Total Number of classical dofs electrostatics: "
+      rootCout << "Degrees of Freedom Classical Electrostatics: "
                << d_cfeElectrostaticsDofHandler->nGlobalNodes() << "\n";
-      rootCout << "Total Number of classical dofs eigensolve: "
+      rootCout << "Degrees of Freedom Classical Eigensolve: "
                << d_cfeEigenSolveDofHandler->nGlobalNodes() << "\n";
 
 
@@ -702,6 +713,8 @@ namespace dftefe
 
       // the two Overlap storages build their own container from the
       // attributes; the rest are given one of ours
+      utils::Timer timerOverlap(comm);
+      timerOverlap.start();
       auto overlapElectrostaticsStorage = std::make_shared<
         CFEBDSOnTheFlyComputeDealii<ValueTypeElectrostaticsCoeff,
                                     ValueTypeElectrostaticsBasis,
@@ -729,6 +742,9 @@ namespace dftefe
       overlapEigenSolveStorage->evaluateBasisData(overlapEigenSolve,
                                                   storeValues);
       d_cfeEigenSolveDataStorages["Overlap"] = overlapEigenSolveStorage;
+      timerOverlap.stop();
+      rootCout << "BasisSetup timing: classical overlap storages:";
+      timerOverlap.printLastLapWallTimeData(rootCout);
 
 
       // the total potential storages live on the electrostatics dof
@@ -836,6 +852,8 @@ namespace dftefe
                                              utils::MemorySpace::HOST>>
             storage = nullptr;
 
+          utils::Timer timerCfeElec(comm);
+          timerCfeElec.start();
           if (attributes.getQuadratureFamily() ==
               quadrature::QuadratureFamily::ADAPTIVE)
             {
@@ -872,6 +890,9 @@ namespace dftefe
             }
 
           d_cfeElectrostaticsDataStorages[name] = storage;
+          timerCfeElec.stop();
+          rootCout << "BasisSetup timing: classical storage electrostatics " << name << ":";
+          timerCfeElec.printLastLapWallTimeData(rootCout);
         }
 
       for (size_type i = 0; i < d_eigenSolveStorageNames.size(); i++)
@@ -913,6 +934,8 @@ namespace dftefe
             FEBasisDataStorage<ValueTypeWaveFunctionBasis, memorySpace>>
             storage = nullptr;
 
+          utils::Timer timerCfeEig(comm);
+          timerCfeEig.start();
           if (attributes.getQuadratureFamily() ==
               quadrature::QuadratureFamily::ADAPTIVE)
             {
@@ -948,6 +971,9 @@ namespace dftefe
             }
 
           d_cfeEigenSolveDataStorages[name] = storage;
+          timerCfeEig.stop();
+          rootCout << "BasisSetup timing: classical storage eigensolve " << name << ":";
+          timerCfeEig.printLastLapWallTimeData(rootCout);
         }
 
     }
@@ -1213,6 +1239,8 @@ namespace dftefe
       else
         {
 
+          utils::Timer timerEciOrbital(d_comm);
+          timerEciOrbital.start();
           d_eciEigenSolve =
             EnrichmentClassicalInterfaceSpherical<ValueTypeWaveFunctionCoeff,
                                                   ValueTypeWaveFunctionBasis,
@@ -1232,10 +1260,15 @@ namespace dftefe
                 BasisDataStorageDefaults<memorySpace>::CELL_BATCH_SIZE,
                 d_imageAtomGenerator,
                 d_kPoints);
+          timerEciOrbital.stop();
+          rootCout << "BasisSetup timing: enrichment interface orbital:";
+          timerEciOrbital.printLastLapWallTimeData(rootCout);
 
 
           // one orbital handler per k-point, since the enrichment carries
           // the phase and the classical half does not
+          utils::Timer timerEfeDofs(d_comm);
+          timerEfeDofs.start();
           d_eigenSolveDofHandler.clear();
           for (const auto &kPoint : d_kPoints)
             d_eigenSolveDofHandler[kPoint.first] = std::make_shared<
@@ -1244,9 +1277,17 @@ namespace dftefe
                                        memorySpace,
                                        dim>>(d_eciEigenSolve.at(kPoint.first),
                                              d_comm);
+          timerEfeDofs.stop();
+          rootCout << "BasisSetup timing: enriched dof handlers eigensolve:";
+          timerEfeDofs.printLastLapWallTimeData(rootCout);
 
 
+          utils::Timer timerEfeStorages(d_comm);
+          timerEfeStorages.start();
           makeEigenSolveDataStorages();
+          timerEfeStorages.stop();
+          rootCout << "BasisSetup timing: enriched storages eigensolve (all):";
+          timerEfeStorages.printLastLapWallTimeData(rootCout);
 
           // The delta-rho route leaves the total potential classical, so
           // the classical storages are the electrostatics ones; the file
@@ -1255,9 +1296,9 @@ namespace dftefe
             {
               d_electrostaticsDofHandler = d_cfeElectrostaticsDofHandler;
 
-              rootCout << "Total Number of dofs electrostatics: "
+              rootCout << "Degrees of Freedom Electrostatics: "
                        << d_electrostaticsDofHandler->nGlobalNodes() << "\n";
-              rootCout << "Total Number of dofs eigensolve: "
+              rootCout << "Degrees of Freedom Eigensolve: "
                        << d_eigenSolveDofHandler.begin()
                             ->second->nGlobalNodes()
                        << "\n";
@@ -1267,12 +1308,29 @@ namespace dftefe
                 d_electrostaticsDataStorages[name] =
                   d_cfeElectrostaticsDataStorages.at(name);
 
+              utils::Timer timerManagers(d_comm);
+              timerManagers.start();
               makeBasisManagers();
+              timerManagers.stop();
+              rootCout << "BasisSetup timing: basis managers:";
+              timerManagers.printLastLapWallTimeData(rootCout);
+              utils::Timer timerOverlapOps(d_comm);
+              timerOverlapOps.start();
               makeOverlapOperators();
+              timerOverlapOps.stop();
+              rootCout << "BasisSetup timing: overlap operators:";
+              timerOverlapOps.printLastLapWallTimeData(rootCout);
+              utils::Timer timerSymImages(d_comm);
+              timerSymImages.start();
               makeSymImageBases(atomicSystem);
+              timerSymImages.stop();
+              rootCout << "BasisSetup timing: symmetry image bases:";
+              timerSymImages.printLastLapWallTimeData(rootCout);
               return;
             }
 
+          utils::Timer timerEciVtotal(d_comm);
+          timerEciVtotal.start();
           d_eciElectrostatics = std::make_shared<
             const EnrichmentClassicalInterfaceSpherical<
               ValueTypeElectrostaticsCoeff,
@@ -1291,6 +1349,9 @@ namespace dftefe
             ECIDefaults::ENRICHMENT_BATCH_SIZE,
             BasisDataStorageDefaults<utils::MemorySpace::HOST>::CELL_BATCH_SIZE,
             d_imageAtomGenerator);
+          timerEciVtotal.stop();
+          rootCout << "BasisSetup timing: enrichment interface vtotal:";
+          timerEciVtotal.printLastLapWallTimeData(rootCout);
 
           d_electrostaticsDofHandler = std::make_shared<
             EFEBasisDofHandlerDealii<ValueTypeElectrostaticsCoeff,
@@ -1298,9 +1359,9 @@ namespace dftefe
                                      utils::MemorySpace::HOST,
                                      dim>>(d_eciElectrostatics, d_comm);
 
-          rootCout << "Total Number of dofs electrostatics: "
+          rootCout << "Degrees of Freedom Electrostatics: "
                    << d_electrostaticsDofHandler->nGlobalNodes() << "\n";
-          rootCout << "Total Number of dofs eigensolve: "
+          rootCout << "Degrees of Freedom Eigensolve: "
                    << d_eigenSolveDofHandler.begin()->second->nGlobalNodes()
                    << "\n";
 
@@ -1325,6 +1386,11 @@ namespace dftefe
                memorySpace,
                dim>::makeElectrostaticsDataStorages()
     {
+      int rank;
+      utils::mpi::MPICommRank(d_comm, &rank);
+      utils::ConditionalOStream rootCout(std::cout);
+      rootCout.setCondition(rank == 0);
+
       BasisStorageAttributesBoolMap storeValues;
       storeValues[BasisStorageAttributes::StoreValues]       = true;
       storeValues[BasisStorageAttributes::StoreGradient]     = false;
@@ -1382,6 +1448,8 @@ namespace dftefe
                                              utils::MemorySpace::HOST>>
             storage = nullptr;
 
+          utils::Timer timerEfeElec(d_comm);
+          timerEfeElec.start();
           if (attributes.getQuadratureFamily() ==
               quadrature::QuadratureFamily::ADAPTIVE)
             storage = std::make_shared<
@@ -1409,6 +1477,9 @@ namespace dftefe
                                      d_quadratureRuleContainers.at(name),
                                      storageAttributes);
           d_electrostaticsDataStorages[name] = storage;
+          timerEfeElec.stop();
+          rootCout << "BasisSetup timing: enriched storage electrostatics " << name << ":";
+          timerEfeElec.printLastLapWallTimeData(rootCout);
         }
     }
 
@@ -1426,6 +1497,11 @@ namespace dftefe
                memorySpace,
                dim>::makeEigenSolveDataStorages()
     {
+      int rank;
+      utils::mpi::MPICommRank(d_comm, &rank);
+      utils::ConditionalOStream rootCout(std::cout);
+      rootCout.setCondition(rank == 0);
+
       BasisStorageAttributesBoolMap storeValues;
       storeValues[BasisStorageAttributes::StoreValues]       = true;
       storeValues[BasisStorageAttributes::StoreGradient]     = false;
@@ -1502,6 +1578,8 @@ namespace dftefe
                 FEBasisDataStorage<ValueTypeWaveFunctionBasis, memorySpace>>
                 storage = nullptr;
 
+              utils::Timer timerEfeEig(d_comm);
+              timerEfeEig.start();
               if (attributes.getQuadratureFamily() ==
                   quadrature::QuadratureFamily::ADAPTIVE)
                 storage = std::make_shared<
@@ -1535,6 +1613,9 @@ namespace dftefe
                                          d_quadratureRuleContainers.at(name),
                                          storageAttributes);
               d_eigenSolveDataStorages[name][kPoint.first] = storage;
+              timerEfeEig.stop();
+              rootCout << "BasisSetup timing: enriched storage eigensolve " << name << ":";
+              timerEfeEig.printLastLapWallTimeData(rootCout);
             }
         }
     }
