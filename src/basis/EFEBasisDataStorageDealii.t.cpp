@@ -200,7 +200,9 @@ namespace dftefe
         const BasisStorageAttributesBoolMap basisStorageAttributesBoolMap,
         linearAlgebra::LinAlgOpContext<memorySpace> &linAlgOpContext,
         // false when a cfeBasisDataStorage serves the classical half
-        const bool storeClassicalLocally)
+        const bool storeClassicalLocally,
+        // true when the enrichment half is evaluated at every fetch instead
+        const bool calculateEnrichmentDataOnTheFly)
       {
         bool numCellsZero = efeBDH->nLocallyOwnedCells() == 0 ? true : false;
         const quadrature::QuadratureFamily quadratureFamily =
@@ -344,12 +346,15 @@ namespace dftefe
                                               classValuesSizeInCell,
                                             ValueTypeBasisData(0));
             cellStartIdsBasisClassQuadStorage.resize(numLocallyOwnedCells, 0);
-            basisEnrichQuadStorage =
-              std::make_shared<typename BasisDataStorage<ValueTypeBasisData,
-                                                         memorySpace>::Storage>(
-                basisEnrichValuesSize);
-            basisEnrichQuadStorageTmp.resize(basisEnrichValuesSize,
-                                             ValueTypeBasisData(0));
+            if (!calculateEnrichmentDataOnTheFly)
+              {
+                basisEnrichQuadStorage = std::make_shared<
+                  typename BasisDataStorage<ValueTypeBasisData,
+                                            memorySpace>::Storage>(
+                  basisEnrichValuesSize);
+                basisEnrichQuadStorageTmp.resize(basisEnrichValuesSize,
+                                                 ValueTypeBasisData(0));
+              }
             cellStartIdsBasisEnrichQuadStorage.resize(numLocallyOwnedCells, 0);
           }
 
@@ -368,12 +373,15 @@ namespace dftefe
               ValueTypeBasisData(0));
             cellStartIdsBasisGradientClassQuadStorage.resize(
               numLocallyOwnedCells, 0);
-            basisGradientEnrichQuadStorage =
-              std::make_shared<typename BasisDataStorage<ValueTypeBasisData,
-                                                         memorySpace>::Storage>(
-                basisEnrichValuesSize * dim);
-            basisGradientEnrichQuadStorageTmp.resize(basisEnrichValuesSize * dim,
-                                                     ValueTypeBasisData(0));
+            if (!calculateEnrichmentDataOnTheFly)
+              {
+                basisGradientEnrichQuadStorage = std::make_shared<
+                  typename BasisDataStorage<ValueTypeBasisData,
+                                            memorySpace>::Storage>(
+                  basisEnrichValuesSize * dim);
+                basisGradientEnrichQuadStorageTmp.resize(
+                  basisEnrichValuesSize * dim, ValueTypeBasisData(0));
+              }
             cellStartIdsBasisGradientEnrichQuadStorage.resize(
               numLocallyOwnedCells, 0);
           }
@@ -422,7 +430,8 @@ namespace dftefe
         // ------- enrichment, pristine, for every cell at once -------
         if (basisStorageAttributesBoolMap
               .find(BasisStorageAttributes::StoreValues)
-              ->second)
+              ->second &&
+            !calculateEnrichmentDataOnTheFly)
           {
             efeBDH->getEnrichmentClassicalInterface()
               ->getEnrichmentValuesInCellRangeAtQuadPts(
@@ -437,7 +446,8 @@ namespace dftefe
           }
         if (basisStorageAttributesBoolMap
               .find(BasisStorageAttributes::StoreGradient)
-              ->second)
+              ->second &&
+            !calculateEnrichmentDataOnTheFly)
           {
             efeBDH->getEnrichmentClassicalInterface()
               ->getEnrichmentGradientsInCellRangeAtQuadPts(
@@ -535,7 +545,7 @@ namespace dftefe
                            classicalComponentInQuadValues);
                   }
                 for (size_type iNode = classicalDofsPerCell;
-                     iNode < dofsPerCell;
+                     iNode < dofsPerCell && !calculateEnrichmentDataOnTheFly;
                      iNode++)
                   {
                     for (size_type qPoint = 0; qPoint < nQuadPointInCell;
@@ -734,7 +744,7 @@ namespace dftefe
                   }
 
                 for (size_type iNode = classicalDofsPerCell;
-                     iNode < dofsPerCell;
+                     iNode < dofsPerCell && !calculateEnrichmentDataOnTheFly;
                      iNode++)
                   {
                     for (size_type qPoint = 0; qPoint < nQuadPointInCell;
@@ -851,10 +861,11 @@ namespace dftefe
                 copy(basisClassQuadStorageTmp.size(),
                      basisClassQuadStorage->data(),
                      basisClassQuadStorageTmp.data());
-            utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
-              basisEnrichQuadStorageTmp.size(),
-              basisEnrichQuadStorage->data(),
-              basisEnrichQuadStorageTmp.data());
+            if (!calculateEnrichmentDataOnTheFly)
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(basisEnrichQuadStorageTmp.size(),
+                     basisEnrichQuadStorage->data(),
+                     basisEnrichQuadStorageTmp.data());
           }
 
         if (basisStorageAttributesBoolMap
@@ -866,10 +877,11 @@ namespace dftefe
                 copy(basisGradientClassQuadStorageTmp.size(),
                      basisGradientClassQuadStorage->data(),
                      basisGradientClassQuadStorageTmp.data());
-            utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
-              basisGradientEnrichQuadStorageTmp.size(),
-              basisGradientEnrichQuadStorage->data(),
-              basisGradientEnrichQuadStorageTmp.data());
+            if (!calculateEnrichmentDataOnTheFly)
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(basisGradientEnrichQuadStorageTmp.size(),
+                     basisGradientEnrichQuadStorage->data(),
+                     basisGradientEnrichQuadStorageTmp.data());
           }
         if (basisStorageAttributesBoolMap
               .find(BasisStorageAttributes::StoreHessian)
@@ -1269,6 +1281,8 @@ namespace dftefe
         linearAlgebra::LinAlgOpContext<memorySpace> &linAlgOpContext,
         // false when a cfeBasisDataStorage serves the classical half
         const bool storeClassicalLocally,
+        // true when the enrichment half is evaluated at every fetch instead
+        const bool calculateEnrichmentDataOnTheFly,
         // isFast selects, per cell, how the dealii::FEValues used below is
         // obtained
         const bool isFast = true)
@@ -1383,12 +1397,15 @@ namespace dftefe
                                               classValuesSizeInCell,
                                             ValueTypeBasisData(0));
             cellStartIdsBasisClassQuadStorage.resize(numLocallyOwnedCells, 0);
-            basisEnrichQuadStorage =
-              std::make_shared<typename BasisDataStorage<ValueTypeBasisData,
-                                                         memorySpace>::Storage>(
-                basisEnrichValuesSize);
-            basisEnrichQuadStorageTmp.resize(basisEnrichValuesSize,
-                                             ValueTypeBasisData(0));
+            if (!calculateEnrichmentDataOnTheFly)
+              {
+                basisEnrichQuadStorage = std::make_shared<
+                  typename BasisDataStorage<ValueTypeBasisData,
+                                            memorySpace>::Storage>(
+                  basisEnrichValuesSize);
+                basisEnrichQuadStorageTmp.resize(basisEnrichValuesSize,
+                                                 ValueTypeBasisData(0));
+              }
             cellStartIdsBasisEnrichQuadStorage.resize(numLocallyOwnedCells, 0);
           }
 
@@ -1409,12 +1426,15 @@ namespace dftefe
               ValueTypeBasisData(0));
             cellStartIdsBasisGradientClassQuadStorage.resize(
               numLocallyOwnedCells, 0);
-            basisGradientEnrichQuadStorage =
-              std::make_shared<typename BasisDataStorage<ValueTypeBasisData,
-                                                         memorySpace>::Storage>(
-                basisEnrichValuesSize * dim);
-            basisGradientEnrichQuadStorageTmp.resize(basisEnrichValuesSize * dim,
-                                                     ValueTypeBasisData(0));
+            if (!calculateEnrichmentDataOnTheFly)
+              {
+                basisGradientEnrichQuadStorage = std::make_shared<
+                  typename BasisDataStorage<ValueTypeBasisData,
+                                            memorySpace>::Storage>(
+                  basisEnrichValuesSize * dim);
+                basisGradientEnrichQuadStorageTmp.resize(
+                  basisEnrichValuesSize * dim, ValueTypeBasisData(0));
+              }
             cellStartIdsBasisGradientEnrichQuadStorage.resize(
               numLocallyOwnedCells, 0);
           }
@@ -1505,7 +1525,8 @@ namespace dftefe
         // ------- enrichment, pristine, for every cell at once -------
         if (basisStorageAttributesBoolMap
               .find(BasisStorageAttributes::StoreValues)
-              ->second)
+              ->second &&
+            !calculateEnrichmentDataOnTheFly)
           {
             efeBDH->getEnrichmentClassicalInterface()
               ->getEnrichmentValuesInCellRangeAtQuadPts(
@@ -1520,7 +1541,8 @@ namespace dftefe
           }
         if (basisStorageAttributesBoolMap
               .find(BasisStorageAttributes::StoreGradient)
-              ->second)
+              ->second &&
+            !calculateEnrichmentDataOnTheFly)
           {
             efeBDH->getEnrichmentClassicalInterface()
               ->getEnrichmentGradientsInCellRangeAtQuadPts(
@@ -1699,7 +1721,7 @@ namespace dftefe
                            classicalComponentInQuadValues);
                   }
                 for (size_type iNode = classicalDofsPerCell;
-                     iNode < dofsPerCell;
+                     iNode < dofsPerCell && !calculateEnrichmentDataOnTheFly;
                      iNode++)
                   {
                     for (size_type qPoint = 0; qPoint < nQuadPointInCell;
@@ -1897,7 +1919,7 @@ namespace dftefe
                   }
 
                 for (size_type iNode = classicalDofsPerCell;
-                     iNode < dofsPerCell;
+                     iNode < dofsPerCell && !calculateEnrichmentDataOnTheFly;
                      iNode++)
                   {
                     for (size_type qPoint = 0; qPoint < nQuadPointInCell;
@@ -2015,10 +2037,11 @@ namespace dftefe
                 copy(basisClassQuadStorageTmp.size(),
                      basisClassQuadStorage->data(),
                      basisClassQuadStorageTmp.data());
-            utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
-              basisEnrichQuadStorageTmp.size(),
-              basisEnrichQuadStorage->data(),
-              basisEnrichQuadStorageTmp.data());
+            if (!calculateEnrichmentDataOnTheFly)
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(basisEnrichQuadStorageTmp.size(),
+                     basisEnrichQuadStorage->data(),
+                     basisEnrichQuadStorageTmp.data());
           }
 
         if (basisStorageAttributesBoolMap
@@ -2030,10 +2053,11 @@ namespace dftefe
                 copy(basisGradientClassQuadStorageTmp.size(),
                      basisGradientClassQuadStorage->data(),
                      basisGradientClassQuadStorageTmp.data());
-            utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::copy(
-              basisGradientEnrichQuadStorageTmp.size(),
-              basisGradientEnrichQuadStorage->data(),
-              basisGradientEnrichQuadStorageTmp.data());
+            if (!calculateEnrichmentDataOnTheFly)
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(basisGradientEnrichQuadStorageTmp.size(),
+                     basisGradientEnrichQuadStorage->data(),
+                     basisGradientEnrichQuadStorageTmp.data());
           }
         if (basisStorageAttributesBoolMap
               .find(BasisStorageAttributes::StoreHessian)
@@ -2390,6 +2414,10 @@ namespace dftefe
       , d_basisStorageAttributesBoolMap(basisStorageAttributesBoolMap)
       , d_linAlgOpContext(linAlgOpContext)
       , d_scratch(nullptr)
+      , d_calculateEnrichmentDataOnTheFly(false)
+      , d_basisEnrichScratch(nullptr)
+      , d_basisGradientEnrichScratch(nullptr)
+      , d_coeffsInAllCells(0)
     {
       d_evaluateBasisData = false;
       d_efeBDH            = std::dynamic_pointer_cast<
@@ -2439,7 +2467,8 @@ namespace dftefe
         std::shared_ptr<
           const FEBasisDataStorage<ValueTypeBasisData, memorySpace>>
           cfeBasisDataStorage,
-        std::shared_ptr<BasisScratch<ValueTypeBasisData, memorySpace>> scratch)
+        std::shared_ptr<BasisScratch<ValueTypeBasisData, memorySpace>> scratch,
+        const bool calculateEnrichmentDataOnTheFly)
       : EFEBasisDataStorageDealii(efeBDH,
                                   quadratureRuleAttributes,
                                   basisStorageAttributesBoolMap,
@@ -2466,8 +2495,9 @@ namespace dftefe
         cfeBDH->getFEOrder(0) == d_efeBDH->getFEOrder(0),
         "The cfeBasisDataStorage given to EFEBasisDataStorageDealii has a different FE order, so its classical dofs per cell do not match.");
 
-      d_cfeBasisDataStorage = cfeBasisDataStorage;
-      d_scratch             = scratch;
+      d_cfeBasisDataStorage             = cfeBasisDataStorage;
+      d_scratch                         = scratch;
+      d_calculateEnrichmentDataOnTheFly = calculateEnrichmentDataOnTheFly;
     }
 
     template <typename ValueTypeBasisCoeff,
@@ -2675,7 +2705,8 @@ namespace dftefe
              cellStartIdsBasisHessianQuadStorage,
              basisStorageAttributesBoolMap,
              d_linAlgOpContext,
-             d_cfeBasisDataStorage == nullptr);
+             d_cfeBasisDataStorage == nullptr,
+             d_calculateEnrichmentDataOnTheFly);
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreValues)
@@ -2723,6 +2754,33 @@ namespace dftefe
           d_basisOverlap = std::move(basisOverlap);
         }
       d_nQuadPointsIncell = nQuadPointsInCell;
+
+      // the enrichment half is evaluated per fetch into these, sized then
+      if (d_calculateEnrichmentDataOnTheFly)
+        {
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreValues)
+                ->second)
+            d_basisEnrichScratch = (d_scratch != nullptr) ?
+                                     d_scratch->getEnrichValues() :
+                                     std::make_shared<Storage>(0);
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreGradient)
+                ->second)
+            d_basisGradientEnrichScratch =
+              (d_scratch != nullptr) ? d_scratch->getEnrichGradients() :
+                                       std::make_shared<Storage>(0);
+          if (d_efeBDH->isOrthogonalized())
+            {
+              auto coeffsHost = d_efeBDH->getEnrichmentClassicalInterface()
+                                  ->getClassicalComponentCoeffsInAllCellsOEFE();
+              d_coeffsInAllCells.resize(coeffsHost.size());
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(coeffsHost.size(),
+                     d_coeffsInAllCells.data(),
+                     coeffsHost.data());
+            }
+        }
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreGradNiGradNj)
@@ -2954,7 +3012,8 @@ namespace dftefe
                cellStartIdsBasisHessianQuadStorage,
                basisStorageAttributesBoolMap,
                d_linAlgOpContext,
-               d_cfeBasisDataStorage == nullptr);
+               d_cfeBasisDataStorage == nullptr,
+               d_calculateEnrichmentDataOnTheFly);
 
       else
         EFEBasisDataStorageDealiiInternal::storeValuesHRefinedSameQuadEveryCell<
@@ -2978,7 +3037,8 @@ namespace dftefe
                cellStartIdsBasisHessianQuadStorage,
                basisStorageAttributesBoolMap,
                d_linAlgOpContext,
-               d_cfeBasisDataStorage == nullptr);
+               d_cfeBasisDataStorage == nullptr,
+               d_calculateEnrichmentDataOnTheFly);
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreValues)
@@ -3027,6 +3087,33 @@ namespace dftefe
           d_basisOverlap = std::move(basisOverlap);
         }
       d_nQuadPointsIncell = nQuadPointsInCell;
+
+      // the enrichment half is evaluated per fetch into these, sized then
+      if (d_calculateEnrichmentDataOnTheFly)
+        {
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreValues)
+                ->second)
+            d_basisEnrichScratch = (d_scratch != nullptr) ?
+                                     d_scratch->getEnrichValues() :
+                                     std::make_shared<Storage>(0);
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreGradient)
+                ->second)
+            d_basisGradientEnrichScratch =
+              (d_scratch != nullptr) ? d_scratch->getEnrichGradients() :
+                                       std::make_shared<Storage>(0);
+          if (d_efeBDH->isOrthogonalized())
+            {
+              auto coeffsHost = d_efeBDH->getEnrichmentClassicalInterface()
+                                  ->getClassicalComponentCoeffsInAllCellsOEFE();
+              d_coeffsInAllCells.resize(coeffsHost.size());
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(coeffsHost.size(),
+                     d_coeffsInAllCells.data(),
+                     coeffsHost.data());
+            }
+        }
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreGradNiGradNj)
@@ -3260,7 +3347,8 @@ namespace dftefe
              cellStartIdsBasisHessianQuadStorage,
              basisStorageAttributesBoolMap,
              d_linAlgOpContext,
-             d_cfeBasisDataStorage == nullptr);
+             d_cfeBasisDataStorage == nullptr,
+             d_calculateEnrichmentDataOnTheFly);
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreValues)
@@ -3309,6 +3397,33 @@ namespace dftefe
           d_basisOverlap = std::move(basisOverlap);
         }
       d_nQuadPointsIncell = nQuadPointsInCell;
+
+      // the enrichment half is evaluated per fetch into these, sized then
+      if (d_calculateEnrichmentDataOnTheFly)
+        {
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreValues)
+                ->second)
+            d_basisEnrichScratch = (d_scratch != nullptr) ?
+                                     d_scratch->getEnrichValues() :
+                                     std::make_shared<Storage>(0);
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreGradient)
+                ->second)
+            d_basisGradientEnrichScratch =
+              (d_scratch != nullptr) ? d_scratch->getEnrichGradients() :
+                                       std::make_shared<Storage>(0);
+          if (d_efeBDH->isOrthogonalized())
+            {
+              auto coeffsHost = d_efeBDH->getEnrichmentClassicalInterface()
+                                  ->getClassicalComponentCoeffsInAllCellsOEFE();
+              d_coeffsInAllCells.resize(coeffsHost.size());
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(coeffsHost.size(),
+                     d_coeffsInAllCells.data(),
+                     coeffsHost.data());
+            }
+        }
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreGradNiGradNj)
@@ -3554,7 +3669,8 @@ namespace dftefe
              cellStartIdsBasisHessianQuadStorage,
              basisStorageAttributesBoolMap,
              d_linAlgOpContext,
-             d_cfeBasisDataStorage == nullptr);
+             d_cfeBasisDataStorage == nullptr,
+             d_calculateEnrichmentDataOnTheFly);
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreValues)
@@ -3603,6 +3719,33 @@ namespace dftefe
           d_basisOverlap = std::move(basisOverlap);
         }
       d_nQuadPointsIncell = nQuadPointsInCell;
+
+      // the enrichment half is evaluated per fetch into these, sized then
+      if (d_calculateEnrichmentDataOnTheFly)
+        {
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreValues)
+                ->second)
+            d_basisEnrichScratch = (d_scratch != nullptr) ?
+                                     d_scratch->getEnrichValues() :
+                                     std::make_shared<Storage>(0);
+          if (basisStorageAttributesBoolMap
+                .find(BasisStorageAttributes::StoreGradient)
+                ->second)
+            d_basisGradientEnrichScratch =
+              (d_scratch != nullptr) ? d_scratch->getEnrichGradients() :
+                                       std::make_shared<Storage>(0);
+          if (d_efeBDH->isOrthogonalized())
+            {
+              auto coeffsHost = d_efeBDH->getEnrichmentClassicalInterface()
+                                  ->getClassicalComponentCoeffsInAllCellsOEFE();
+              d_coeffsInAllCells.resize(coeffsHost.size());
+              utils::MemoryTransfer<memorySpace, utils::MemorySpace::HOST>::
+                copy(coeffsHost.size(),
+                     d_coeffsInAllCells.data(),
+                     coeffsHost.data());
+            }
+        }
 
       if (basisStorageAttributesBoolMap
             .find(BasisStorageAttributes::StoreGradNiGradNj)
@@ -3859,19 +4002,112 @@ namespace dftefe
         basisData.data(),
         d_linAlgOpContext);
 
-      linearAlgebra::blasLapack::varBatchedStridedBlockCopy(
-        numBatch,
-        batchStrideSrcEnrich.data(),
-        batchStrideDst.data(),
-        batchVecSize.data(),
-        batchNumVecEnrich.data(),
-        batchSrcLDEnrich.data(),
-        batchSrcStartEnrich.data(),
-        batchDstLD.data(),
-        batchDstStartEnrich.data(),
-        d_basisEnrichQuadStorage->data() + d_cellStartIdsBasisEnrichQuadStorage[cellRange.first],
-        basisData.data(),
-        d_linAlgOpContext);
+      if (!d_calculateEnrichmentDataOnTheFly)
+        linearAlgebra::blasLapack::varBatchedStridedBlockCopy(
+          numBatch,
+          batchStrideSrcEnrich.data(),
+          batchStrideDst.data(),
+          batchVecSize.data(),
+          batchNumVecEnrich.data(),
+          batchSrcLDEnrich.data(),
+          batchSrcStartEnrich.data(),
+          batchDstLD.data(),
+          batchDstStartEnrich.data(),
+          d_basisEnrichQuadStorage->data() + d_cellStartIdsBasisEnrichQuadStorage[cellRange.first],
+          basisData.data(),
+          d_linAlgOpContext);
+      else
+        {
+          // the pristine enrichments of the range, packed cell after cell
+          size_type enrichScratchSize = 0;
+          for (size_type ibatch = 0; ibatch < numBatch; ++ibatch)
+            enrichScratchSize += batchStrideSrcEnrich[ibatch];
+          if (d_basisEnrichScratch->size() < enrichScratchSize)
+            d_basisEnrichScratch->resize(enrichScratchSize);
+          d_efeBDH->getEnrichmentClassicalInterface()
+            ->getEnrichmentValuesInCellRangeAtQuadPts(
+              *d_quadratureRuleContainer,
+              d_basisEnrichScratch->data(),
+              d_linAlgOpContext,
+              cellRange);
+
+          // minus the classical component, read from the same classical
+          // blocks, with the same strides, as the copy above
+          if (d_efeBDH->isOrthogonalized())
+            {
+              size_type cumulativeCoeffsOffset = 0;
+              for (size_type cellId = 0; cellId < cellRange.first; cellId++)
+                cumulativeCoeffsOffset +=
+                  (d_dofsInCell[cellId] - d_classialDofsInCell) *
+                  d_classialDofsInCell;
+
+              std::vector<char>      transA(numBatch, 'N');
+              std::vector<char>      transB(numBatch, 'N');
+              std::vector<size_type> mSizes(numBatch, 0);
+              std::vector<size_type> nSizes(numBatch, 0);
+              std::vector<size_type> kSizes(numBatch, 0);
+              std::vector<size_type> ldaSizes(numBatch, 0);
+              std::vector<size_type> ldbSizes(numBatch, 0);
+              std::vector<size_type> ldcSizes(numBatch, 0);
+              std::vector<size_type> strideA(numBatch, 0);
+              std::vector<size_type> strideB(numBatch, 0);
+              std::vector<size_type> strideC(numBatch, 0);
+              for (size_type ibatch = 0; ibatch < numBatch; ++ibatch)
+                {
+                  const size_type nEnrich = batchNumVecEnrich[ibatch];
+                  const size_type nQuad   = batchVecSize[ibatch];
+                  mSizes[ibatch]          = nEnrich;
+                  nSizes[ibatch]          = nQuad;
+                  kSizes[ibatch]          = d_classialDofsInCell;
+                  ldaSizes[ibatch]        = nEnrich;
+                  ldbSizes[ibatch]        = d_classialDofsInCell;
+                  ldcSizes[ibatch]        = nEnrich;
+                  strideA[ibatch]         = nEnrich * d_classialDofsInCell;
+                  strideB[ibatch]         = batchStrideSrcClass[ibatch];
+                  strideC[ibatch]         = nEnrich * nQuad;
+                }
+
+              linearAlgebra::blasLapack::gemmStridedVarBatched<
+                ValueTypeBasisData,
+                ValueTypeBasisData,
+                memorySpace>(numBatch,
+                             transA.data(),
+                             transB.data(),
+                             strideA.data(),
+                             strideB.data(),
+                             strideC.data(),
+                             mSizes.data(),
+                             nSizes.data(),
+                             kSizes.data(),
+                             (ValueTypeBasisData)-1.0,
+                             d_coeffsInAllCells.data() + cumulativeCoeffsOffset,
+                             ldaSizes.data(),
+                             d_basisClassQuadStorage->data() +
+                               (classFromCfe ?
+                                  0 :
+                                  d_cellStartIdsBasisClassQuadStorage
+                                    [cellRange.first]),
+                             ldbSizes.data(),
+                             (ValueTypeBasisData)1.0,
+                             d_basisEnrichScratch->data(),
+                             ldcSizes.data(),
+                             d_linAlgOpContext);
+            }
+
+          linearAlgebra::blasLapack::varBatchedStridedBlockCopy(
+            numBatch,
+            batchStrideSrcEnrich.data(),
+            batchStrideDst.data(),
+            batchVecSize.data(),
+            batchNumVecEnrich.data(),
+            batchSrcLDEnrich.data(),
+            batchSrcStartEnrich.data(),
+            batchDstLD.data(),
+            batchDstStartEnrich.data(),
+            d_basisEnrichScratch->data(),
+            basisData.data(),
+            d_linAlgOpContext);
+        }
 
       if (d_scratch != nullptr)
         d_scratch->releaseStorageScratch();
@@ -3993,19 +4229,113 @@ namespace dftefe
         basisGradientData.data(),
         d_linAlgOpContext);
 
-      linearAlgebra::blasLapack::varBatchedStridedBlockCopy(
-        numBatch,
-        batchStrideSrcEnrich.data(),
-        batchStrideDst.data(),
-        batchVecSize.data(),
-        batchNumVecEnrich.data(),
-        batchSrcLDEnrich.data(),
-        batchSrcStartEnrich.data(),
-        batchDstLD.data(),
-        batchDstStartEnrich.data(),
-        d_basisGradientEnrichQuadStorage->data() + d_cellStartIdsBasisGradientEnrichQuadStorage[cellRange.first],
-        basisGradientData.data(),
-        d_linAlgOpContext);
+      if (!d_calculateEnrichmentDataOnTheFly)
+        linearAlgebra::blasLapack::varBatchedStridedBlockCopy(
+          numBatch,
+          batchStrideSrcEnrich.data(),
+          batchStrideDst.data(),
+          batchVecSize.data(),
+          batchNumVecEnrich.data(),
+          batchSrcLDEnrich.data(),
+          batchSrcStartEnrich.data(),
+          batchDstLD.data(),
+          batchDstStartEnrich.data(),
+          d_basisGradientEnrichQuadStorage->data() + d_cellStartIdsBasisGradientEnrichQuadStorage[cellRange.first],
+          basisGradientData.data(),
+          d_linAlgOpContext);
+      else
+        {
+          // the pristine enrichment gradients of the range, packed cell after
+          // cell
+          size_type enrichScratchSize = 0;
+          for (size_type ibatch = 0; ibatch < numBatch; ++ibatch)
+            enrichScratchSize += batchStrideSrcEnrich[ibatch];
+          if (d_basisGradientEnrichScratch->size() < enrichScratchSize)
+            d_basisGradientEnrichScratch->resize(enrichScratchSize);
+          d_efeBDH->getEnrichmentClassicalInterface()
+            ->getEnrichmentGradientsInCellRangeAtQuadPts(
+              *d_quadratureRuleContainer,
+              d_basisGradientEnrichScratch->data(),
+              d_linAlgOpContext,
+              cellRange);
+
+          // minus the classical component, read from the same classical
+          // blocks, with the same strides, as the copy above
+          if (d_efeBDH->isOrthogonalized())
+            {
+              size_type cumulativeCoeffsOffset = 0;
+              for (size_type cellId = 0; cellId < cellRange.first; cellId++)
+                cumulativeCoeffsOffset +=
+                  (d_dofsInCell[cellId] - d_classialDofsInCell) *
+                  d_classialDofsInCell;
+
+              std::vector<char>      transA(numBatch, 'N');
+              std::vector<char>      transB(numBatch, 'N');
+              std::vector<size_type> mSizes(numBatch, 0);
+              std::vector<size_type> nSizes(numBatch, 0);
+              std::vector<size_type> kSizes(numBatch, 0);
+              std::vector<size_type> ldaSizes(numBatch, 0);
+              std::vector<size_type> ldbSizes(numBatch, 0);
+              std::vector<size_type> ldcSizes(numBatch, 0);
+              std::vector<size_type> strideA(numBatch, 0);
+              std::vector<size_type> strideB(numBatch, 0);
+              std::vector<size_type> strideC(numBatch, 0);
+              for (size_type ibatch = 0; ibatch < numBatch; ++ibatch)
+                {
+                  const size_type nEnrich  = batchNumVecEnrich[ibatch];
+                  const size_type nQuadDim = batchVecSize[ibatch];
+                  mSizes[ibatch]           = nEnrich;
+                  nSizes[ibatch]           = nQuadDim;
+                  kSizes[ibatch]           = d_classialDofsInCell;
+                  ldaSizes[ibatch]         = nEnrich;
+                  ldbSizes[ibatch]         = d_classialDofsInCell;
+                  ldcSizes[ibatch]         = nEnrich;
+                  strideA[ibatch]          = nEnrich * d_classialDofsInCell;
+                  strideB[ibatch]          = batchStrideSrcClass[ibatch];
+                  strideC[ibatch]          = nEnrich * nQuadDim;
+                }
+
+              linearAlgebra::blasLapack::gemmStridedVarBatched<
+                ValueTypeBasisData,
+                ValueTypeBasisData,
+                memorySpace>(numBatch,
+                             transA.data(),
+                             transB.data(),
+                             strideA.data(),
+                             strideB.data(),
+                             strideC.data(),
+                             mSizes.data(),
+                             nSizes.data(),
+                             kSizes.data(),
+                             (ValueTypeBasisData)-1.0,
+                             d_coeffsInAllCells.data() + cumulativeCoeffsOffset,
+                             ldaSizes.data(),
+                             d_basisGradientClassQuadStorage->data() +
+                               (classFromCfe ?
+                                  0 :
+                                  d_cellStartIdsBasisGradientClassQuadStorage
+                                    [cellRange.first]),
+                             ldbSizes.data(),
+                             (ValueTypeBasisData)1.0,
+                             d_basisGradientEnrichScratch->data(),
+                             ldcSizes.data(),
+                             d_linAlgOpContext);
+            }
+
+          linearAlgebra::blasLapack::varBatchedStridedBlockCopy(
+            numBatch,
+            batchStrideSrcEnrich.data(),
+            batchStrideDst.data(),
+            batchVecSize.data(),
+            batchNumVecEnrich.data(),
+            batchSrcLDEnrich.data(),
+            batchSrcStartEnrich.data(),
+            batchDstLD.data(),
+            batchDstStartEnrich.data(),
+            d_basisGradientEnrichScratch->data(),
+            basisGradientData.data(),
+            d_linAlgOpContext);
+        }
 
       if (d_scratch != nullptr)
         d_scratch->releaseStorageScratch();
@@ -4113,6 +4443,20 @@ namespace dftefe
       const size_type nEnriched = d_dofsInCell[cellId] - d_classialDofsInCell;
       if (isClassical && d_cfeBasisDataStorage != nullptr)
         return d_cfeBasisDataStorage->getBasisData(attributes, basisId);
+      // nothing stored to index into: take the cell and pick the point
+      if (!isClassical && d_calculateEnrichmentDataOnTheFly)
+        {
+          typename BasisDataStorage<ValueTypeBasisData, memorySpace>::Storage
+            basisDataInCell(getBasisDataInCell(cellId));
+          typename BasisDataStorage<ValueTypeBasisData, memorySpace>::Storage
+            returnValue(1);
+          utils::MemoryTransfer<memorySpace, memorySpace>::copy(
+            1,
+            returnValue.data(),
+            basisDataInCell.data() + quadPointId * d_dofsInCell[cellId] +
+              basisId);
+          return returnValue;
+        }
       std::shared_ptr<
         typename BasisDataStorage<ValueTypeBasisData, memorySpace>::Storage>
         basisQuadStorage =
@@ -4164,6 +4508,22 @@ namespace dftefe
         isClassical ? d_classialDofsInCell : nEnriched;
       if (isClassical && d_cfeBasisDataStorage != nullptr)
         return d_cfeBasisDataStorage->getBasisGradientData(attributes, basisId);
+      // nothing stored to index into: take the cell and pick the point
+      if (!isClassical && d_calculateEnrichmentDataOnTheFly)
+        {
+          typename BasisDataStorage<ValueTypeBasisData, memorySpace>::Storage
+            basisGradientDataInCell(getBasisGradientDataInCell(cellId));
+          typename BasisDataStorage<ValueTypeBasisData, memorySpace>::Storage
+            returnValue(dim);
+          for (size_type iDim = 0; iDim < dim; ++iDim)
+            utils::MemoryTransfer<memorySpace, memorySpace>::copy(
+              1,
+              returnValue.data() + iDim,
+              basisGradientDataInCell.data() +
+                quadPointId * d_dofsInCell[cellId] * dim +
+                iDim * d_dofsInCell[cellId] + basisId);
+          return returnValue;
+        }
       std::shared_ptr<
         typename BasisDataStorage<ValueTypeBasisData, memorySpace>::Storage>
         basisGradientQuadStorage = isClassical ?
@@ -4350,10 +4710,14 @@ namespace dftefe
           delete (d_basisClassQuadStorage).get();
         }
 
-      utils::throwException(
-        (d_basisEnrichQuadStorage).use_count() == 1,
-        "More than one owner for the basis quadrature storage found in EFEBasisDataStorageDealii. Not safe to delete it.");
-      delete (d_basisEnrichQuadStorage).get();
+      // with the enrichments on the fly there is no enrichment storage
+      if (!d_calculateEnrichmentDataOnTheFly)
+        {
+          utils::throwException(
+            (d_basisEnrichQuadStorage).use_count() == 1,
+            "More than one owner for the basis quadrature storage found in EFEBasisDataStorageDealii. Not safe to delete it.");
+          delete (d_basisEnrichQuadStorage).get();
+        }
 
       if (d_scratch == nullptr)
         {
@@ -4363,10 +4727,13 @@ namespace dftefe
           delete (d_basisGradientClassQuadStorage).get();
         }
 
-      utils::throwException(
-        (d_basisGradientEnrichQuadStorage).use_count() == 1,
-        "More than one owner for the basis quadrature storage found in EFEBasisDataStorageDealii. Not safe to delete it.");
-      delete (d_basisGradientEnrichQuadStorage).get();
+      if (!d_calculateEnrichmentDataOnTheFly)
+        {
+          utils::throwException(
+            (d_basisGradientEnrichQuadStorage).use_count() == 1,
+            "More than one owner for the basis quadrature storage found in EFEBasisDataStorageDealii. Not safe to delete it.");
+          delete (d_basisGradientEnrichQuadStorage).get();
+        }
 
       utils::throwException(
         (d_basisHessianQuadStorage).use_count() == 1,

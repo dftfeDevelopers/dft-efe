@@ -1592,7 +1592,8 @@ namespace dftefe
                   storageAttributes,
                   *d_linAlgOpContext,
                   getCfeEigenSolveDataStorage(name),
-                  d_basisScratchEigenSolve);
+                  d_basisScratchEigenSolve,
+                  true);
               else
                 storage = std::make_shared<
                   EFEBDSOnTheFlyComputeDealii<ValueTypeWaveFunctionCoeff,
@@ -2061,7 +2062,8 @@ namespace dftefe
                     storeValuesAndGradient,
                     *d_linAlgOpContext,
                     getCfeEigenSolveDataStorage("ElectrostaticsHamiltonian"),
-                    d_basisScratchEigenSolve);
+                    d_basisScratchEigenSolve,
+                    true);
                 else
                   storage = std::make_shared<
                     EFEBDSOnTheFlyComputeDealii<ValueTypeWaveFunctionCoeff,

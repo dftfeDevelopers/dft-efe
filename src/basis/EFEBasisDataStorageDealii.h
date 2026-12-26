@@ -80,7 +80,8 @@ namespace dftefe
        * holds only its own enrichment. With @p scratch, the buffer the
        * classical block of a cell range lands in is shared as well; it must be
        * the same object for every k point and for no two storages in use at
-       * the same time.
+       * the same time. With @p calculateEnrichmentDataOnTheFly the enrichment
+       * half is not stored either: it is evaluated for each cell range fetched.
        */
       EFEBasisDataStorageDealii(
         std::shared_ptr<const BasisDofHandler>      efeBDH,
@@ -91,7 +92,8 @@ namespace dftefe
           const FEBasisDataStorage<ValueTypeBasisData, memorySpace>>
           cfeBasisDataStorage,
         std::shared_ptr<BasisScratch<ValueTypeBasisData, memorySpace>> scratch =
-          nullptr);
+          nullptr,
+        const bool calculateEnrichmentDataOnTheFly = false);
 
       ~EFEBasisDataStorageDealii() = default;
 
@@ -258,6 +260,10 @@ namespace dftefe
       std::shared_ptr<const FEBasisDataStorage<ValueTypeBasisData, memorySpace>>
                                     d_cfeBasisDataStorage;
       std::shared_ptr<BasisScratch<ValueTypeBasisData, memorySpace>> d_scratch;
+      bool                     d_calculateEnrichmentDataOnTheFly;
+      std::shared_ptr<Storage> d_basisEnrichScratch;
+      std::shared_ptr<Storage> d_basisGradientEnrichScratch;
+      utils::MemoryStorage<ValueTypeBasisData, memorySpace> d_coeffsInAllCells;
     };
   } // end of namespace basis
 } // end of namespace dftefe

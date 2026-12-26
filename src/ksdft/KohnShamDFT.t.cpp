@@ -707,7 +707,13 @@ namespace dftefe
           kPoints,
           linAlgOpContext,
           d_mpiCommDomain,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
           spinMode);
       else
@@ -726,7 +732,13 @@ namespace dftefe
               kPoints,
               linAlgOpContext,
               d_mpiCommDomain,
-              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              (feBDEXCHamiltonian.begin()
+                   ->second->getQuadratureRuleContainer()
+                   ->getQuadratureRuleAttributes()
+                   .getQuadratureFamily() ==
+                 quadrature::QuadratureFamily::ADAPTIVE) ?
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
               KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
               kPointSymmetrization.spaceGroup,
               kPointSymmetrization.symImagesOfKPoint,
@@ -899,7 +911,13 @@ namespace dftefe
         feBDKineticHamiltonian,
         d_feBMWaveFn,
         linAlgOpContext,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
+        (feBDKineticHamiltonian.begin()
+             ->second->getQuadratureRuleContainer()
+             ->getQuadratureRuleAttributes()
+             .getQuadratureFamily() ==
+           quadrature::QuadratureFamily::ADAPTIVE) ?
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
         numWantedEigenvalues >
             KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE ?
           KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE :
@@ -925,7 +943,13 @@ namespace dftefe
           feBDElectrostaticsHamiltonian,
           externalPotentialFunction,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDElectrostaticsHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           true,
           spinMode,
           d_imageAtomGenerator);
@@ -938,7 +962,13 @@ namespace dftefe
           xcType,
           *d_rdm1Spectral,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           feBDEXCHamiltonian);
       d_p.registerEnd("Hamiltonian Components Initilization");
 
@@ -1315,7 +1345,13 @@ namespace dftefe
           kPoints,
           linAlgOpContext,
           d_mpiCommDomain,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
           spinMode);
       else
@@ -1334,7 +1370,13 @@ namespace dftefe
               kPoints,
               linAlgOpContext,
               d_mpiCommDomain,
-              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              (feBDEXCHamiltonian.begin()
+                   ->second->getQuadratureRuleContainer()
+                   ->getQuadratureRuleAttributes()
+                   .getQuadratureFamily() ==
+                 quadrature::QuadratureFamily::ADAPTIVE) ?
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
               KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
               kPointSymmetrization.spaceGroup,
               kPointSymmetrization.symImagesOfKPoint,
@@ -1507,7 +1549,13 @@ namespace dftefe
         feBDKineticHamiltonian,
         d_feBMWaveFn,
         linAlgOpContext,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
+        (feBDKineticHamiltonian.begin()
+             ->second->getQuadratureRuleContainer()
+             ->getQuadratureRuleAttributes()
+             .getQuadratureFamily() ==
+           quadrature::QuadratureFamily::ADAPTIVE) ?
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
         numWantedEigenvalues >
             KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE ?
           KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE :
@@ -1535,7 +1583,13 @@ namespace dftefe
           feBDElectrostaticsHamiltonian,
           externalPotentialFunction,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDElectrostaticsHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           true,
           spinMode,
           d_imageAtomGenerator);
@@ -1548,7 +1602,13 @@ namespace dftefe
           xcType,
           *d_rdm1Spectral,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           feBDEXCHamiltonian);
 
       d_p.registerEnd("Hamiltonian Components Initilization");
@@ -1927,7 +1987,13 @@ namespace dftefe
           kPoints,
           linAlgOpContext,
           d_mpiCommDomain,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
           spinMode);
       else
@@ -1946,7 +2012,13 @@ namespace dftefe
               kPoints,
               linAlgOpContext,
               d_mpiCommDomain,
-              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              (feBDEXCHamiltonian.begin()
+                   ->second->getQuadratureRuleContainer()
+                   ->getQuadratureRuleAttributes()
+                   .getQuadratureFamily() ==
+                 quadrature::QuadratureFamily::ADAPTIVE) ?
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
               KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
               kPointSymmetrization.spaceGroup,
               kPointSymmetrization.symImagesOfKPoint,
@@ -2119,7 +2191,13 @@ namespace dftefe
         feBDKineticHamiltonian,
         d_feBMWaveFn,
         linAlgOpContext,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
+        (feBDKineticHamiltonian.begin()
+             ->second->getQuadratureRuleContainer()
+             ->getQuadratureRuleAttributes()
+             .getQuadratureFamily() ==
+           quadrature::QuadratureFamily::ADAPTIVE) ?
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
         numWantedEigenvalues >
             KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE ?
           KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE :
@@ -2212,7 +2290,13 @@ namespace dftefe
           feBDElectrostaticsHamiltonian,
           externalPotentialFunction,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDElectrostaticsHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           fieldToTCIASplineMap,
           true,
           false,
@@ -2227,7 +2311,13 @@ namespace dftefe
           xcType,
           *d_rdm1Spectral,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           feBDEXCHamiltonian);
 
       d_p.registerEnd("Hamiltonian Components Initilization");
@@ -2666,7 +2756,13 @@ namespace dftefe
           kPoints,
           linAlgOpContext,
           d_mpiCommDomain,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
           spinMode);
       else
@@ -2685,7 +2781,13 @@ namespace dftefe
               kPoints,
               linAlgOpContext,
               d_mpiCommDomain,
-              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              (feBDEXCHamiltonian.begin()
+                   ->second->getQuadratureRuleContainer()
+                   ->getQuadratureRuleAttributes()
+                   .getQuadratureFamily() ==
+                 quadrature::QuadratureFamily::ADAPTIVE) ?
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
               KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
               kPointSymmetrization.spaceGroup,
               kPointSymmetrization.symImagesOfKPoint,
@@ -2859,7 +2961,13 @@ namespace dftefe
         feBDKineticHamiltonian,
         d_feBMWaveFn,
         linAlgOpContext,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
+        (feBDKineticHamiltonian.begin()
+             ->second->getQuadratureRuleContainer()
+             ->getQuadratureRuleAttributes()
+             .getQuadratureFamily() ==
+           quadrature::QuadratureFamily::ADAPTIVE) ?
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
         numWantedEigenvalues >
             KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE ?
           KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE :
@@ -2895,7 +3003,13 @@ namespace dftefe
           feBDAtomCenterNonLocalOperator,
           kPoints,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDElectrostaticsHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           waveFnBatch,
           true,
           spinMode,
@@ -2910,7 +3024,13 @@ namespace dftefe
             xcType,
             *d_rdm1Spectral,
             linAlgOpContext,
-            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+            (feBDEXCHamiltonian.begin()
+                 ->second->getQuadratureRuleContainer()
+                 ->getQuadratureRuleAttributes()
+                 .getQuadratureFamily() ==
+               quadrature::QuadratureFamily::ADAPTIVE) ?
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
             feBDEXCHamiltonian,
             d_atomSphericalDataContainerPSP,
             atomSymbolVec,
@@ -2925,7 +3045,13 @@ namespace dftefe
             xcType,
             *d_rdm1Spectral,
             linAlgOpContext,
-            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+            (feBDEXCHamiltonian.begin()
+                 ->second->getQuadratureRuleContainer()
+                 ->getQuadratureRuleAttributes()
+                 .getQuadratureFamily() ==
+               quadrature::QuadratureFamily::ADAPTIVE) ?
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
             feBDEXCHamiltonian);
 
       d_p.registerEnd("Hamiltonian Components Initilization");
@@ -3366,7 +3492,13 @@ namespace dftefe
           kPoints,
           linAlgOpContext,
           d_mpiCommDomain,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDEXCHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
           spinMode);
       else
@@ -3385,7 +3517,13 @@ namespace dftefe
               kPoints,
               linAlgOpContext,
               d_mpiCommDomain,
-              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+              (feBDEXCHamiltonian.begin()
+                   ->second->getQuadratureRuleContainer()
+                   ->getQuadratureRuleAttributes()
+                   .getQuadratureFamily() ==
+                 quadrature::QuadratureFamily::ADAPTIVE) ?
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+                KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
               KSDFTDefaults<memorySpace>::MAX_DENSCOMP_WAVEFN_BATCH_SIZE,
               kPointSymmetrization.spaceGroup,
               kPointSymmetrization.symImagesOfKPoint,
@@ -3568,7 +3706,13 @@ namespace dftefe
         feBDKineticHamiltonian,
         d_feBMWaveFn,
         linAlgOpContext,
-        KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
+        (feBDKineticHamiltonian.begin()
+             ->second->getQuadratureRuleContainer()
+             ->getQuadratureRuleAttributes()
+             .getQuadratureFamily() ==
+           quadrature::QuadratureFamily::ADAPTIVE) ?
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_GRAD_EVAL,
         numWantedEigenvalues >
             KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE ?
           KSDFTDefaults<memorySpace>::MAX_KINENG_WAVEFN_BATCH_SIZE :
@@ -3729,7 +3873,13 @@ namespace dftefe
           feBDAtomCenterNonLocalOperator,
           kPoints,
           linAlgOpContext,
-          KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+          (feBDElectrostaticsHamiltonian.begin()
+               ->second->getQuadratureRuleContainer()
+               ->getQuadratureRuleAttributes()
+               .getQuadratureFamily() ==
+             quadrature::QuadratureFamily::ADAPTIVE) ?
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
           waveFnBatch,
           fieldToTCIASplineMap,
           true,
@@ -3749,7 +3899,13 @@ namespace dftefe
             xcType,
             *d_rdm1Spectral,
             linAlgOpContext,
-            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+            (feBDEXCHamiltonian.begin()
+                 ->second->getQuadratureRuleContainer()
+                 ->getQuadratureRuleAttributes()
+                 .getQuadratureFamily() ==
+               quadrature::QuadratureFamily::ADAPTIVE) ?
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
             feBDEXCHamiltonian,
             d_atomSphericalDataContainerPSP,
             atomSymbolVec,
@@ -3764,7 +3920,13 @@ namespace dftefe
             xcType,
             *d_rdm1Spectral,
             linAlgOpContext,
-            KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
+            (feBDEXCHamiltonian.begin()
+                 ->second->getQuadratureRuleContainer()
+                 ->getQuadratureRuleAttributes()
+                 .getQuadratureFamily() ==
+               quadrature::QuadratureFamily::ADAPTIVE) ?
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE_ADAPTIVE_QUAD :
+              KSDFTDefaults<memorySpace>::CELL_BATCH_SIZE,
             feBDEXCHamiltonian);
 
       // d_hamiltonianElectroExc =

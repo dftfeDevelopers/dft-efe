@@ -116,6 +116,15 @@ namespace dftefe
     const size_type
       KSDFTDefaults<utils::MemorySpace::DEVICE>::CELL_BATCH_SIZE_GRAD_EVAL = 50;
 
+    template <>
+    const size_type
+      KSDFTDefaults<utils::MemorySpace::HOST>::CELL_BATCH_SIZE_ADAPTIVE_QUAD =
+        1;
+    template <>
+    const size_type
+      KSDFTDefaults<utils::MemorySpace::DEVICE>::CELL_BATCH_SIZE_ADAPTIVE_QUAD =
+        50; // 20
+
     template class KSDFTDefaults<utils::MemorySpace::HOST>;
     template class KSDFTDefaults<utils::MemorySpace::DEVICE>;
 

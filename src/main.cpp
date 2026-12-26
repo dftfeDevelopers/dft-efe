@@ -32,6 +32,7 @@
 #include <utils/MemorySpaceType.h>
 #include <utils/TypeConfig.h>
 #include <complex>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -83,6 +84,10 @@ main(int argc, char **argv)
   utils::throwException(argc == 2,
                         "dft-efe takes one argument, the parameter file: "
                         "dft-efe param.json");
+
+  utils::throwException(getenv("DFTEFE_PATH") != nullptr,
+                        "DFTEFE_PATH is not set in the environment. Set it "
+                        "to the root of the dft-efe source tree.");
 
   const std::string parameterFileName = argv[1];
   rootCout << "Reading parameter file: " << parameterFileName << "\n";

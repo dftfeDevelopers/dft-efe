@@ -169,6 +169,8 @@ namespace dftefe
       // 1 for HOST, 50 for DEVICE
       static const size_type CELL_BATCH_SIZE;
       static const size_type CELL_BATCH_SIZE_GRAD_EVAL;
+      // for the loops over quadrature points when the rule is adaptive
+      static const size_type CELL_BATCH_SIZE_ADAPTIVE_QUAD;
       static const size_type MAX_DENSCOMP_WAVEFN_BATCH_SIZE;
       static const size_type SCALAPACK_PARAL_PROCS;
       static const size_type SCALAPACK_BLOCK_SIZE;

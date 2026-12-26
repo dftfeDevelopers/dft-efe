@@ -361,7 +361,7 @@ namespace dftefe
       const std::vector<double> &    relativeTolerances,
       const std::vector<double> &    integralThresholds,
       std::map<std::string, double> &timer,
-      const double                   smallestCellVolume /*= 1e-12*/,
+      const double                   smallestCellVolume /*= 1e-15*/,
       const dftefe::size_type        maxRecursion /*= 100*/)
     {
       d_dim                = baseQuadratureRule.getDim();

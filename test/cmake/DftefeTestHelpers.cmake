@@ -243,7 +243,7 @@ function(add_dftefe_unit_test)
                        LABELS "${T_LABELS}"
                        PROCESSORS ${T_RANKS}
                        TIMEOUT ${timeout}
-                       ENVIRONMENT "DEAL_II_NUM_THREADS=1"
+                       ENVIRONMENT "DEAL_II_NUM_THREADS=1;DFTEFE_PATH=${dftefePathEnv}"
                        SKIP_REGULAR_EXPRESSION "DFTEFE_TEST_SKIPPED")
 endfunction()
 
@@ -390,7 +390,7 @@ function(add_dftefe_system_test)
                          LABELS "${S_LABELS}"
                          PROCESSORS ${ranks}
                          TIMEOUT ${timeout}
-                         ENVIRONMENT "DEAL_II_NUM_THREADS=1"
+                         ENVIRONMENT "DEAL_II_NUM_THREADS=1;DFTEFE_PATH=${dftefePathEnv}"
                          SKIP_REGULAR_EXPRESSION "DFTEFE_TEST_SKIPPED")
   endforeach()
 endfunction()
