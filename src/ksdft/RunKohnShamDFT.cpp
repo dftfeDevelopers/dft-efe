@@ -94,6 +94,8 @@ namespace dftefe
                                       isPseudopotential,
                                       poissonParams.isDeltaRhoPoissonSolve,
                                       poissonParams.isNumericalNuclearSolve,
+                                      !poissonParams.tciaParams.folderName
+                                         .empty(),
                                       quadParams);
 
       basis::KPointParameters kPointParams;

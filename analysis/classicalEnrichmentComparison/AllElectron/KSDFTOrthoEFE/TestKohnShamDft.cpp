@@ -423,6 +423,7 @@ int main(int argc, char** argv)
                                   false,
                                   isDeltaRhoPoissonSolve,
                                   isNumericalNuclearSolve,
+                                  !json.getString("Electrostatics/tciaFolder", "").empty(),
                                   quadParamsRead);
   double adaptiveQuadAbsTolerance =
     quadParamsRead.at("KineticHamiltonian").absTolerance;

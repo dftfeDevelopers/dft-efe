@@ -408,6 +408,7 @@ int main(int argc, char** argv)
     json.getString("Mode/calculationType", "ae") == "psp",
     json.getBool("Electrostatics/isDeltaRhoPoissonSolve"),
     json.getBool("Electrostatics/isNumericalNuclearSolve"),
+    !json.getString("Electrostatics/tciaFolder", "").empty(),
     quadParamsRead);
 
 

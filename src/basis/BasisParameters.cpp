@@ -47,6 +47,7 @@ namespace dftefe
                           const bool            isPseudopotential,
                           const bool            isDeltaRhoPoissonSolve,
                           const bool            isNumericalNuclearSolve,
+                          const bool            isTCIPoissonEnabled,
                           const std::string &   storageName,
                           const MeshParameters &meshParams,
                           quadrature::QuadratureRuleParameters &paramsOut)
@@ -166,17 +167,20 @@ namespace dftefe
 
       // what the grid refines against is a property of the route rather
       // than of any one storage
-      paramsOut.functionNames.resize(4 + (isDeltaRhoPoissonSolve ? 1 : 2) +
-                                     (isNumericalNuclearSolve ? 2 : 0));
+      paramsOut.functionNames.resize(
+        4 + (isDeltaRhoPoissonSolve ? (isTCIPoissonEnabled ? 0 : 1) : 2) +
+        (isNumericalNuclearSolve ? 2 : 0));
       size_type iFunction                  = 0;
       paramsOut.functionNames[iFunction++] = "orbitalSq";
       paramsOut.functionNames[iFunction++] = "gradOrbitalSq";
       paramsOut.functionNames[iFunction++] = "vExtTimesOrbitalSq";
       paramsOut.functionNames[iFunction++] = "bTimesVSmear";
 
-      if (isDeltaRhoPoissonSolve)
+      // with TCI data the products of phi_at with b and rho_at come from
+      // the splines, so the grid does not refine for them
+      if (isDeltaRhoPoissonSolve && !isTCIPoissonEnabled)
         paramsOut.functionNames[iFunction++] = "bPlusRhoTimesVTotal";
-      else
+      else if (!isDeltaRhoPoissonSolve)
         {
           paramsOut.functionNames[iFunction++] = "vTotalSq";
           paramsOut.functionNames[iFunction++] = "gradVTotalSq";
@@ -260,6 +264,7 @@ namespace dftefe
       const bool               isPseudopotential,
       const bool               isDeltaRhoPoissonSolve,
       const bool               isNumericalNuclearSolve,
+      const bool               isTCIPoissonEnabled,
       std::map<std::string, quadrature::QuadratureRuleParameters>
         &quadParamsOut)
     {
@@ -298,6 +303,7 @@ namespace dftefe
                                 isPseudopotential,
                                 isDeltaRhoPoissonSolve,
                                 isNumericalNuclearSolve,
+                                isTCIPoissonEnabled,
                                 name,
                                 meshParams,
                                 defaults);

@@ -100,6 +100,7 @@ namespace dftefe
                           const bool            isPseudopotential,
                           const bool            isDeltaRhoPoissonSolve,
                           const bool            isNumericalNuclearSolve,
+                          const bool            isTCIPoissonEnabled,
                           const std::string &   storageName,
                           const MeshParameters &meshParams,
                           quadrature::QuadratureRuleParameters &paramsOut);
@@ -132,6 +133,7 @@ namespace dftefe
       const bool               isPseudopotential,
       const bool               isDeltaRhoPoissonSolve,
       const bool               isNumericalNuclearSolve,
+      const bool               isTCIPoissonEnabled,
       std::map<std::string, quadrature::QuadratureRuleParameters>
         &quadParamsOut);
 
