@@ -233,6 +233,17 @@ namespace dftefe
     if constexpr (operatorID == operatorList::Helmholtz)
       coeff = 1.0;
 
+    // the factor below keeps one Jacobian per cell, which only a Cartesian
+    // or affine cell has; a deformed cell stores one per quadrature point
+    for (dftefe::uInt iMacroCell = 0; iMacroCell < d_nMacroCells; iMacroCell++)
+      AssertThrow(
+        d_matrixFreeDataPtr->get_mapping_info().get_cell_type(iMacroCell) <=
+          dealii::internal::MatrixFreeFunctions::affine,
+        dealii::ExcMessage(
+          "The matrix-free Poisson operator stores one Jacobian per cell, "
+          "which needs Cartesian or affine cells; this mesh has a deformed "
+          "cell.\n"));
+
     // Initialize Jacobian matrix
     constexpr dftefe::uInt dim = 3;
     dftefe::utils::MemoryStorage<T, dftefe::utils::MemorySpace::HOST>
